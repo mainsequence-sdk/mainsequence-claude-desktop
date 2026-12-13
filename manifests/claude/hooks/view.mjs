@@ -85,6 +85,7 @@ export function renderPane(ui, state, actions, options = {}) {
   const running = operations.filter(op => op.status === 'running').length;
   const runningSetups = operations.filter(op => op.setupTarget && op.status === 'running');
   const { auth, session, signedIn, signedOut } = signedInState(state);
+  const locked = auth?.error?.code === 'KEYRING_LOCKED';
   const environments = rows(state.results['devtools.mcp-environments']?.data);
   const environment = environments.find(r => r.uid === f.mcpEnvironment);
   // Why the last environment load failed, shown rather than leaving an empty selector.
@@ -95,10 +96,11 @@ export function renderPane(ui, state, actions, options = {}) {
   // Header: account, environment, running operations and settings on every view.
   const signIn = (key, label = 'Sign in') => button(key, busy('devtools', 'login') ? 'Opening sign-in…' : label, dev('login'), { primary: true, available: !busy('devtools', 'login') });
   const account = state.initializing ? muted('Checking…')
+    : locked ? status('error', 'Keyring locked')
     : signedIn ? status('success', session.username || 'Signed in')
     : auth?.status === 'failure' && !signedOut ? status('error', 'Connection needs attention')
     : signIn('login');
-  const environmentControl = state.environmentsLoading ? muted('Loading environments…')
+  const environmentControl = locked ? null : state.environmentsLoading ? muted('Loading environments…')
     : environments.length ? select('mcp-environment', '', environments.map(r => ({ value: r.uid, label: clean(r.name) })), f.mcpEnvironment, actions.selectEnvironment, 'Choose environment')
     : signedIn || signedOut === false ? button('mcp-environments', 'Choose environment', actions.refreshEnvironments, { plain: true, dim: true }) : null;
   const chips = inline([account, environmentControl,
@@ -123,6 +125,12 @@ export function renderPane(ui, state, actions, options = {}) {
     button(`tab-${tab}`, tab, () => actions.tab(tab), tab === state.tab ? { primary: true } : { plain: true, dim: true })) });
   const blocker = (() => {
     if (!state.ready) return null;
+    if (locked) return column([
+      text(auth.summary, { wrap: 'wrap' }),
+      caption('Enter your password only in the system prompt.'),
+      buttons([button('retry-connection', busy('devtools', 'auth-status') ? 'Checking…' : 'Retry connection',
+        dev('auth-status', { check: true }), { primary: true, available: !busy('devtools', 'auth-status') })]),
+    ]);
     if (auth?.status === 'failure') return inline([status('error', auth.summary), signedOut && signIn('blocker-login')], { flexWrap: 'wrap' });
     if (ended && VIEW_NOUN[state.tab]) return inline([status('warning', `Your MainSequence session ended ${notice.when}. Sign in again to see ${VIEW_NOUN[state.tab]}.`), signIn('blocker-login', 'Sign in again')], { flexWrap: 'wrap' });
     if (signedOut && VIEW_NOUN[state.tab]) return status('warning', `Sign in to MainSequence to see ${VIEW_NOUN[state.tab]}.`);
@@ -156,6 +164,7 @@ export function renderPane(ui, state, actions, options = {}) {
     state.problem && status('error', state.problem),
   ]);
   const page = body => Box({ flexDirection: 'column', gap: 1, padding: 1, children: [header, ...body.filter(Boolean)] });
+  if (locked && state.tab !== 'Activity') return page([]);
   if (!state.booted) return page([muted('Loading MainSequence…')]);
   if (!state.ready) return page([card('Update required', [text('Update Claude Desktop to use MainSequence in a local Code session.')])]);
   // A pending confirmation sits above the view it belongs to; the header and navigation stay.

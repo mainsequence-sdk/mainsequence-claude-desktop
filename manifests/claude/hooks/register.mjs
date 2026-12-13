@@ -104,6 +104,7 @@ async function execute($, state, domain, quiet = false, observer = {}) {
   // the sign-in check is in flight must not discard it.
   const current = domain.scope === 'devtools' && sessionActions.has(action) ? backend === state.fields.backend : contextRevision === state.contextRevision;
   if (current && currentMcp && !state.closed && !action.startsWith('organization-project') && !['agents-list', 'agent-get', 'agent-icons', 'mcp-catalog', 'mcp-tool-call', 'plugin-version', 'plugin-update', ...DEPLOY_ACTIONS].includes(action)) state.results[`${domain.scope}.${action}`] = publicResult;
+  if (current && !state.closed && result.error?.code === 'KEYRING_LOCKED') state.results['devtools.auth-status'] = publicResult;
   if (LOGIN_FAILURES.has(result.error?.code) && action !== 'auth-status' && !state.closed) void recheckLogin($, state);
   if (action === 'auth-status' && current && !state.closed) void watchLogin($, state).catch(() => {});
   if (!quiet) update($);
@@ -213,8 +214,13 @@ async function runDev($, state, action, extra = {}) {
   try { domain = devRequest(state, action, extra); }
   catch { $.ui.toast(action.startsWith('mcp-') && !state.fields.mcpEnvironment ? 'Choose an organization environment in MCP first.' : 'Enter valid JSON object arguments before calling the tool.'); return; }
   if (action === 'mcp-discover') state.mcpOffset = domain.request.offset;
+  const retry = action === 'auth-status' && state.results['devtools.auth-status']?.error?.code === 'KEYRING_LOCKED';
   const result = await execute($, state, domain);
   if (state.closed || revision !== state.contextRevision) return result;
+  if (retry && result.status === 'success') {
+    await loadEnvironments($, state);
+    if (!state.closed && revision === state.contextRevision) loadTab($, state);
+  }
   // The other sessions re-read what this changed: the machine login, the environment's connections, the local checkouts.
   const changed = result.status === 'success' && !extra.dryRun && (['login', 'logout'].includes(action) ? 'auth' : ['mcp-add', 'mcp-remove'].includes(action) ? 'mcp' : action === 'setup' ? 'repositories' : '');
   if (changed) void signal($, state, changed).catch(() => {});
@@ -456,6 +462,7 @@ function selectTab($, state, tab) {
 }
 /** What the open section draws and has not loaded yet. */
 function loadTab($, state) {
+  if (state.results['devtools.auth-status']?.error?.code === 'KEYRING_LOCKED') return;
   const tab = state.tab;
   const background = work => { void Promise.resolve(work).catch(() => $.ui.toast('The action could not complete. Check Activity and diagnostics.')); };
   // While startup is still resolving the session, initializeWorkspace loads the
@@ -941,7 +948,7 @@ async function initializeWorkspace($, state) {
     state.preferencesLoading = false; update($);
     await attachWorkspace($, state);
     const auth = await execute($, state, devRequest(state, 'auth-status', { check: false }), true);
-    if (record(auth.data).authenticated !== false && (['Projects', 'Tools', 'Agents'].includes(state.tab) || state.environmentSelections[state.fields.backend]) && !state.results['devtools.mcp-environments']) await loadEnvironments($, state);
+    if (auth.error?.code !== 'KEYRING_LOCKED' && record(auth.data).authenticated !== false && (['Projects', 'Tools', 'Agents'].includes(state.tab) || state.environmentSelections[state.fields.backend]) && !state.results['devtools.mcp-environments']) await loadEnvironments($, state);
   } finally { state.initializing = false; state.preferencesLoading = false; update($); }
   await syncShared($, state, true);
   loadTab($, state);

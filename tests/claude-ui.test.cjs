@@ -2480,3 +2480,22 @@ test('ms_releases reads the deployment history, says what deploys and waits for 
   assert.equal(none.registered.some(t => t.name === 'ms_releases'), false);
   assert.match((await none.emit('tool.call', { tool: 'mcp__mainsequence__ms_releases', tool_use_id: 'r9', action: 'history' })).deny, /Choose a MainSequence organization environment/);
 });
+
+test('a locked Linux keyring offers retry without asking for browser sign-in', async () => {
+  let locked = true;
+  const f = fixture({ respond: ({ request: q }) => {
+    if (q.action === 'auth-status') return locked
+      ? { schemaVersion: 1, action: q.action, status: 'failure', summary: 'The Linux Login keyring is locked.', error: { code: 'KEYRING_LOCKED' } }
+      : success(q.action, { authenticated: true, username: 'Analyst' });
+    return success(q.action, []);
+  } });
+  await startLogin(f);
+  const tree = await f.pane();
+  assert.match(JSON.stringify(tree), /Login keyring is locked/);
+  assert.doesNotMatch(JSON.stringify(tree), /Sign in with/);
+  assert.equal(f.find(tree, 'retry-connection').props.label, 'Retry connection');
+  locked = false;
+  await f.press('retry-connection'); await settle();
+  assert.match(JSON.stringify(await f.pane()), /Analyst/);
+  assert.ok(!f.find(await f.pane(), 'retry-connection'));
+});
