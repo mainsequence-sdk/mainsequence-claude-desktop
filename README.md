@@ -22,22 +22,32 @@ Vite + React repositories need npm; local image builds need Docker with buildx. 
 these are installed silently. The plugin runs on macOS and Linux. On Windows the shared
 sign-in cannot be kept between sessions, so the plugin is not supported there yet.
 
-From a terminal, one command installs it:
+Install it from a chat. In a local Code session of Claude Desktop, send:
 
-```bash
-claude plugin install mainsequence --marketplace mainsequence-sdk/mainsequence-claude-desktop
+```text
+Install the MainSequence plugin: run "$CLAUDE_CODE_EXECPATH" plugin install mainsequence --marketplace mainsequence-sdk/mainsequence-claude-desktop
 ```
 
-It adds the `mainsequence-desktop` marketplace from this repository if you don't have it
-yet (over SSH, or HTTPS without a GitHub key) and installs MainSequence for your user.
-The terminal and Claude Desktop's Code sessions share the same plugins. An older `claude`
-that rejects `--marketplace` needs two commands instead:
-`claude plugin marketplace add mainsequence-sdk/mainsequence-claude-desktop`, then
-`claude plugin install mainsequence@mainsequence-desktop`.
+`CLAUDE_CODE_EXECPATH` is the Claude engine running that session, so you need no
+separate `claude` command and no terminal. Claude asks you to approve the command, adds
+the `mainsequence-desktop` marketplace from this repository (over SSH, or HTTPS without a
+GitHub key) and installs MainSequence for your user. Every Code session shares it.
 
-Or, in Claude Desktop, open **Customize → Plugins → Add marketplace → Add from repository**,
-enter `https://github.com/mainsequence-sdk/mainsequence-claude-desktop.git` and install
-**MainSequence** from `mainsequence-desktop`.
+Updating works the same way. Once the plugin is installed, the pane's **Update to …**
+button does it for you, or send:
+
+```text
+Update the MainSequence plugin: run "$CLAUDE_CODE_EXECPATH" plugin marketplace update mainsequence-desktop, then "$CLAUDE_CODE_EXECPATH" plugin update mainsequence@mainsequence-desktop
+```
+
+You can also install it from Claude Desktop's settings: open **Customize → Plugins → Add
+marketplace → Add from repository**, enter
+`https://github.com/mainsequence-sdk/mainsequence-claude-desktop.git` and install
+**MainSequence** from `mainsequence-desktop`. From a terminal,
+`claude plugin install mainsequence --marketplace mainsequence-sdk/mainsequence-claude-desktop`
+does the same. An older `claude` that rejects `--marketplace` needs
+`claude plugin marketplace add mainsequence-sdk/mainsequence-claude-desktop` first, then
+`claude plugin install mainsequence@mainsequence-desktop`.
 
 Either way the catalog points at a versioned ZIP with a pinned SHA-256; nothing is built
 or downloaded from npm on your machine. Start a new local Code session (enable the plugin

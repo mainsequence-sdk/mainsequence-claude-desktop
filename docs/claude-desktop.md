@@ -15,15 +15,28 @@ of a separately installed command-line client does not establish GUI compatibili
 The startup guard rejects engines older than 2.1.286; this is not a claim that every
 intermediate build has been tested.
 
-From a terminal, `claude plugin install mainsequence --marketplace
-mainsequence-sdk/mainsequence-claude-desktop` adds the marketplace if needed and installs
-MainSequence for your user; Desktop's Code sessions share the terminal's plugins. A
-`claude` that rejects `--marketplace` needs `claude plugin marketplace add
+Install it from a chat. Every Code session gets the path of the Claude engine running it
+in `CLAUDE_CODE_EXECPATH`, so Claude can run its own plugin installer with no terminal and
+no separately installed `claude`. In a local Code session, send:
+
+```text
+Install the MainSequence plugin: run "$CLAUDE_CODE_EXECPATH" plugin install mainsequence --marketplace mainsequence-sdk/mainsequence-claude-desktop
+```
+
+Claude asks you to approve the command, adds the marketplace if needed and installs
+MainSequence for your user. To update from a chat, send: Update the MainSequence plugin:
+run `"$CLAUDE_CODE_EXECPATH" plugin marketplace update mainsequence-desktop`, then
+`"$CLAUDE_CODE_EXECPATH" plugin update mainsequence@mainsequence-desktop`. The pane's
+**Update to …** button runs the same two commands.
+
+The same install comes from **Customize → Plugins → Add marketplace → Add from
+repository**: enter `https://github.com/mainsequence-sdk/mainsequence-claude-desktop.git`
+and install MainSequence from `mainsequence-desktop`. From a terminal,
+`claude plugin install mainsequence --marketplace
+mainsequence-sdk/mainsequence-claude-desktop` does the same. A `claude` that rejects
+`--marketplace` needs `claude plugin marketplace add
 mainsequence-sdk/mainsequence-claude-desktop` first, then `claude plugin install
-mainsequence@mainsequence-desktop`. In Desktop, the same comes from **Customize →
-Plugins → Add marketplace → Add from repository**: enter
-`https://github.com/mainsequence-sdk/mainsequence-claude-desktop.git` and install
-MainSequence from `mainsequence-desktop`. The catalog supplies a versioned ZIP with
+mainsequence@mainsequence-desktop`. The catalog supplies a versioned ZIP with
 a pinned SHA-256. A local build remains unpublished until the release workflow runs.
 You can also upload a built ZIP using **Add plugin → Upload plugin**.
 
