@@ -1213,10 +1213,10 @@ export function register(on, options = {}) {
 }
 
 
-/** Gets Node.js ready once per session, before any worker runs: a Node 22+ on the machine, or the official build
- * downloaded once by devtools' launcher. Concurrent requests share one preparation, so one download at most. */
+/** Gets MainSequence ready once per session, before any worker runs: a Node.js 22+ on the machine, or else this
+ * version's program, downloaded once by devtools' launcher. Concurrent requests share one preparation. */
 export async function ensureRuntime($, state) {
-  if (chosenNode(state.fields) || state.nodeExecutable || state.runtimeProblem) return;
+  if (chosenNode(state.fields) || state.runtimeChoice || state.runtimeProblem) return;
   state.runtimePromise ??= prepareRuntime($, state).finally(() => { state.runtimePromise = null; });
   await state.runtimePromise;
 }
@@ -1224,18 +1224,19 @@ export async function ensureRuntime($, state) {
 async function prepareRuntime($, state) {
   let found = '', stderr = '', exit, timer;
   try {
-    const child = $.process.spawn({ argv: ['/bin/sh', `${$.plugin.root}/${LAUNCHER}`, '--prepare'], cwd: $.plugin.root, input: '' });
+    const child = $.process.spawn({ argv: ['/bin/sh', `${$.plugin.root}/${LAUNCHER}`, '--prepare', `${$.plugin.root}/dist/claudeRunner.js`], cwd: $.plugin.root, input: '' });
     timer = $.clock.after(900_000, () => child.return({ code: null, signal: 'SIGTERM' }));
     for await (const chunk of child) {
       if (chunk.stream === 'stdout') { if (found.length < 4096) found += chunk.text; continue; }
       if (chunk.stream !== 'stderr') continue;
       if (stderr.length < 16_384) stderr += chunk.text;
-      if (/downloading Node\.js/.test(chunk.text) && !state.runtimeNotice) { state.runtimeNotice = 'Downloading Node.js for MainSequence (once, about 30 MB)…'; update($); }
+      if (/downloading MainSequence/.test(chunk.text) && !state.runtimeNotice) { state.runtimeNotice = 'Downloading MainSequence for this machine (once for this version)…'; update($); }
     }
     exit = await child.result;
   } catch { /* reported as a problem below */ } finally { timer?.cancel(); }
-  const node = found.trim();
-  if (exit?.code === 0 && node.startsWith('/') && !/[\r\n]/.test(node)) state.nodeExecutable = node;
+  // "node <path>" or "program <path>": what every worker of this session runs on.
+  const [, kind, where] = /^(node|program) (\/[^\r\n]*)\n?$/.exec(found) || [];
+  if (exit?.code === 0 && kind) state.runtimeChoice = { kind, path: where };
   else state.runtimeProblem = runtimeProblem(stderr);
   state.runtimeNotice = ''; update($);
 }
@@ -1245,8 +1246,8 @@ export async function runWorker($, state, envelope, operation, onProgress) {
   const input = JSON.stringify(envelope);
   if (input.length > 1_000_000) return fail(envelope.request.request.action, 'The request is too large.', 'INVALID_REQUEST');
   await ensureRuntime($, state);
-  const chosen = chosenNode(state.fields), node = chosen || state.nodeExecutable;
-  if (!node && state.runtimeProblem) return fail(envelope.request.request.action, state.runtimeProblem, 'NODE_UNAVAILABLE');
+  const chosen = chosenNode(state.fields);
+  if (!chosen && state.runtimeProblem) return fail(envelope.request.request.action, state.runtimeProblem, 'RUNTIME_UNAVAILABLE');
   const runner = `${$.plugin.root}/dist/claudeRunner.js`;
   let child;
   let timer;
@@ -1261,7 +1262,8 @@ export async function runWorker($, state, envelope, operation, onProgress) {
   let exit;
   const cwd = await syncCwd($, state);
   try {
-    child = $.process.spawn({ argv: node ? [node, runner] : ['/bin/sh', `${$.plugin.root}/${LAUNCHER}`, runner], cwd, input });
+    // Through the launcher, which also names the plugin's folder to a program; a chosen Node.js runs the worker as is.
+    child = $.process.spawn({ argv: chosen ? [chosen, runner] : ['/bin/sh', `${$.plugin.root}/${LAUNCHER}`, runner], cwd, input });
     operation.cancel = () => { operation.cancelled = true; return child.return({ code: null, signal: 'SIGTERM' }); };
     timer = $.clock.after(1_800_000, () => { timedOut = true; return child.return({ code: null, signal: 'SIGTERM' }); });
     for await (const chunk of child) {
@@ -1306,11 +1308,15 @@ export async function runWorker($, state, envelope, operation, onProgress) {
   if (!started && !operation.cancelled && !timedOut && typeof cwd === 'string' && cwd) {
     try { folderMissing = (await $.fs.exists(cwd)) === false; } catch { /* unknown: name Node.js */ }
   }
-  // A chosen Node that no longer starts is chosen again on the next request.
-  if (!started && !chosen && !folderMissing && !operation.cancelled && !timedOut) state.nodeExecutable = '';
+  // The launcher could not get MainSequence ready (its program went away and could not be downloaded again):
+  // the header says why, with Try again.
+  if (!chosen && exit?.code === 127 && /^MainSequence: /m.test(stderr) && !answer) {
+    state.runtimeProblem = runtimeProblem(stderr); state.runtimeChoice = null; update($);
+    return fail(action, state.runtimeProblem, 'RUNTIME_UNAVAILABLE');
+  }
   return operation.cancelled ? fail(action, 'The operation was cancelled.', 'CANCELLED', true)
     : timedOut ? fail(action, 'The operation timed out.', 'PROCESS_TIMEOUT', true)
-    : workerFailure(action, { nodePath: node, automatic: !chosen, folder: `${$.plugin.root}/dist`, sessionFolder: folderMissing ? cwd : '', started, exit, stderr, tooLarge });
+    : workerFailure(action, { nodePath: chosen, automatic: !chosen, folder: `${$.plugin.root}/dist`, sessionFolder: folderMissing ? cwd : '', started, exit, stderr, tooLarge });
 }
 
 // Native host effect analysis follows $ only through functions in this module.

@@ -97,7 +97,7 @@ export function loginNotice(auth, now) {
   return { kind, at, key: `${kind}:${at}`, when: loginWhen(at, now) };
 }
 export function initialState(options = {}) {
-  return { tab: 'Home', expanded: {}, initPromise: null, nodeExecutable: '', runtimeProblem: '', runtimeNotice: '', runtimePromise: null, toolRefresh: null, mcpNames: {}, booting: null, booted: false, paneFault: null, selectPages: {}, codeDetail: null, codeFilter: 'all', toolsView: 'list', projectListView: false, homeStatusRequested: false, contextRevision: 0, initializing: false, repositoriesLoading: false, cwd: '', sessionId: '', ready: false, problem: '', version: '', closed: false,
+  return { tab: 'Home', expanded: {}, initPromise: null, runtimeChoice: null, runtimeProblem: '', runtimeNotice: '', runtimePromise: null, toolRefresh: null, mcpNames: {}, booting: null, booted: false, paneFault: null, selectPages: {}, codeDetail: null, codeFilter: 'all', toolsView: 'list', projectListView: false, homeStatusRequested: false, contextRevision: 0, initializing: false, repositoriesLoading: false, cwd: '', sessionId: '', ready: false, problem: '', version: '', closed: false,
     // Shared with the other sessions through the plugin store: the JSON each key last held here, and the writers' timers.
     shared: { settings: '', environments: '', view: '', signals: null }, remoteOperations: [], syncing: null, syncedAt: 0, syncTimer: null,
     settingsTimer: null, viewTimer: null, activityTimer: null, activityHeartbeat: null, activityPublished: false,
@@ -163,20 +163,23 @@ export function fail(action, message, code = 'PROCESS_FAILED', uncertain = false
     error: { code, message }, ...(uncertain ? { effects: { state: 'partial-or-uncertain', message: 'The operation stopped before reporting completion. Inspect changes before retrying.' } } : {}) };
 }
 const NODE_SETTING = 'Settings → Advanced → Runtime & diagnostics → Executable overrides → Node.js executable';
-/** Devtools' Node launcher, copied into the plugin: it finds a Node 22+ or downloads the official build once. */
-export const LAUNCHER = 'runtime/mainsequence-node.sh';
+/** Devtools' launcher, copied into the plugin: it runs the worker on a Node.js 22+ on the machine, or else on
+ * this version's MainSequence program, downloaded once and checked against the hash pinned in runtime/program.txt. */
+export const LAUNCHER = 'runtime/mainsequence-run.sh';
 /** The Node executable the person chose. Empty, or the old default "node", means MainSequence chooses. */
 export const chosenNode = fields => { const value = String(fields?.nodePath || '').trim(); return value === 'node' ? '' : value; };
-/** Why the launcher could not get Node.js ready. Its stderr only selects the message and is never shown. */
+/** Why the launcher could not get MainSequence ready. Its stderr only selects the message and is never shown. */
 export function runtimeProblem(stderr) {
   const text = String(stderr || ''), install = 'install Node.js 22 or newer on the machine this session runs on';
-  if (/did not match its pinned SHA-256/.test(text)) return `The Node.js MainSequence downloaded did not match its pinned checksum, so it was discarded. Try again; if it keeps happening, ${install}.`;
-  if (/could not download Node\.js|neither curl nor wget/.test(text)) return `MainSequence could not download Node.js. Check the connection and try again, or ${install}.`;
-  if (/no official Node\.js build|no pinned Node\.js build/.test(text)) return `There is no official Node.js build for the machine this session runs on. ${install[0].toUpperCase()}${install.slice(1)}, then try again.`;
-  if (/does not run on this machine/.test(text)) return `The Node.js MainSequence downloaded does not run on this machine. ${install[0].toUpperCase()}${install.slice(1)}, then try again.`;
+  const Install = install[0].toUpperCase() + install.slice(1);
+  if (/did not match its pinned SHA-256/.test(text)) return `The MainSequence program downloaded for this machine did not match its pinned checksum, so it was discarded. Try again; if it keeps happening, ${install}.`;
+  if (/could not download MainSequence|neither curl nor wget/.test(text)) return `MainSequence could not download its program for this machine. Check the connection and try again, or ${install}.`;
+  if (/has no program for it|pins no MainSequence program/.test(text)) return `MainSequence has no program for the machine this session runs on. ${Install}, then try again.`;
+  if (/comes without MainSequence's program/.test(text)) return `This copy of MainSequence comes without its program, and the machine this session runs on has no Node.js 22 or newer. ${Install}, or install MainSequence from its marketplace.`;
+  if (/does not run on this machine/.test(text)) return `MainSequence's program does not run on the machine this session runs on. ${Install}, then try again.`;
   if (/MAINSEQUENCE_NODE is/.test(text)) return 'MAINSEQUENCE_NODE does not point to Node.js 22 or newer. Fix or unset it, then try again.';
-  if (/could not unpack/.test(text)) return 'MainSequence could not unpack the Node.js it downloaded. Try again.';
-  return `MainSequence could not get Node.js ready. Try again, or ${install}.`;
+  if (/could not unpack/.test(text)) return 'MainSequence could not unpack the program it downloaded. Try again.';
+  return `MainSequence could not get ready. Try again, or ${install}.`;
 }
 /** Why the worker gave no answer, and what fixes it on the machine the session runs on. The child's
  * stderr only selects a message and is never shown: it can hold private output. */
@@ -184,8 +187,7 @@ export function workerFailure(action, { nodePath, automatic = false, folder, ses
   const node = nodePath || 'node', here = 'the machine this session runs on';
   if (!started && sessionFolder) return fail(action, `This session's folder (${sessionFolder}) no longer exists on ${here}, so MainSequence can't run there. `
     + 'Start a new Code session in a folder that exists.', 'SESSION_FOLDER_MISSING');
-  // The Node MainSequence chose went away (an uninstall, or a removed download): the next try chooses again.
-  if (!started && automatic) return fail(action, `Claude couldn't start the Node.js MainSequence chose on ${here}. Try again; MainSequence gets Node.js ready again first.`, 'NODE_NOT_STARTED');
+  if (!started && automatic) return fail(action, `Claude couldn't start MainSequence on ${here}. Try again.`, 'NODE_NOT_STARTED');
   if (!started) return fail(action, `Claude couldn't start Node.js ("${node}") on ${here}, so MainSequence can't run. `
     + `Set ${NODE_SETTING} to the full path of Node 22 or later there (in a terminal on that machine, \`command -v node\` prints it), then try again.`, 'NODE_NOT_STARTED');
   if (/Cannot find module|MODULE_NOT_FOUND/.test(stderr)) return fail(action, `MainSequence's files are incomplete on ${here}: Node.js couldn't load the worker from ${folder}. `

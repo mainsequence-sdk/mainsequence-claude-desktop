@@ -139,17 +139,17 @@ function fixture(options = {}) {
     process: {
       run: async () => ({ exitCode: 0, stdout: JSON.stringify({ claudeAiOauth: { accessToken: 'secret-new-token', expiresAt: 1000000 } }), stderr: '' }),
       spawn: input => {
-        // Devtools' launcher gets Node.js ready once per session; the workers then start on the Node it printed.
+        // Devtools' launcher gets MainSequence ready once per session; every worker then runs through it.
         if (input.argv[2] === '--prepare') {
-          assert.deepEqual(input.argv, ['/bin/sh', '/plugin/runtime/mainsequence-node.sh', '--prepare']); prepares.push(input);
+          assert.deepEqual(input.argv, ['/bin/sh', '/plugin/runtime/mainsequence-run.sh', '--prepare', '/plugin/dist/claudeRunner.js']); prepares.push(input);
           // `wait` holds the launcher between its stderr (a download starting) and its answer.
-          const answer = (options.prepare || (() => ({ stdout: '/fixture/node\n', code: 0 })))();
+          const answer = (options.prepare || (() => ({ stdout: 'node /fixture/node\n', code: 0 })))();
           const stream = (async function* () { if (answer.stderr) yield { stream: 'stderr', text: answer.stderr }; await answer.wait; if (answer.stdout) yield { stream: 'stdout', text: answer.stdout }; return { code: answer.code, signal: null }; })();
           stream.result = Promise.resolve(answer.wait).then(() => ({ code: answer.code, signal: null }));
           return stream;
         }
         assert.ok(input.input && !Object.hasOwn(input, 'stdin'));
-        assert.deepEqual(input.argv, [options.node || '/fixture/node', '/plugin/dist/claudeRunner.js']);
+        assert.deepEqual(input.argv, ['/bin/sh', '/plugin/runtime/mainsequence-run.sh', '/plugin/dist/claudeRunner.js']);
         spawns.push(input.cwd);
         assert.equal(input.cwd, cwd);
         const envelope = JSON.parse(input.input); calls.push(envelope);
@@ -325,7 +325,7 @@ test('worker protocol rejects malformed result and cancellation closes the real 
   const originalReturn = child.return.bind(child); child.return = async value => { closed++; return originalReturn(value); };
   child.result = Promise.resolve({ code: 0 });
   const $ = { plugin: { root: '/plugin' }, process: { spawn: () => child }, clock: { after: () => ({ cancel() {} }) } };
-  const result = await runWorker($, { cwd: '/work', fields: { nodePath: 'node' }, nodeExecutable: '/fixture/node' }, { protocolVersion: 1, id: 'x', request: { scope: 'devtools', request: { action: 'status' } } }, {}, () => {});
+  const result = await runWorker($, { cwd: '/work', fields: { nodePath: 'node' }, runtimeChoice: { kind: 'node', path: '/fixture/node' } }, { protocolVersion: 1, id: 'x', request: { scope: 'devtools', request: { action: 'status' } } }, {}, () => {});
   assert.equal(result.status, 'failure'); assert.equal(result.effects.state, 'partial-or-uncertain'); assert.equal(closed, 1);
   assert.equal(result.error.code, 'WORKER_PROTOCOL');
 });
@@ -383,40 +383,50 @@ test('a worker that cannot start because the session folder is gone says so, not
   assert.notEqual(result.effects?.state, 'partial-or-uncertain', 'a worker that never ran changed nothing');
 });
 
-test('MainSequence gets Node.js ready once per session, shows the one-time download, and starts every worker on it', async () => {
+test('without Node.js the pane gets MainSequence\'s program once per session, shows the download, and runs every worker through the launcher', async () => {
   const { register } = await load();
-  const node = '/fixture/home/Library/Application Support/MainSequenceCLI/runtime/node-v24.24.0-darwin-arm64/node';
+  const program = '/fixture/home/Library/Application Support/MainSequenceCLI/programs/mainsequence-claude-v0.4.41-darwin-arm64/mainsequence-claude';
   let release; const wait = new Promise(resolve => { release = resolve; });
-  const f = fixture({ node, prepare: () => ({ stderr: 'MainSequence: downloading Node.js v24.24.0 for darwin-arm64 from https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.xz (once, about 30 MB)…\n', wait, stdout: `${node}\n`, code: 0 }) });
+  const f = fixture({ prepare: () => ({ stderr: 'MainSequence: downloading MainSequence 0.4.41 for darwin-arm64 from https://github.com/example/releases/download/v0.4.41/mainsequence-claude-v0.4.41-darwin-arm64.tar.xz (once for this version, about 25 MB)…\n', wait, stdout: `program ${program}\n`, code: 0 }) });
   register(f.on); await f.emit('session.start', { surface: 'desktop' });
   await f.pane(); await flush(); await f.pane(); await flush();
   assert.equal(f.prepares.length, 1, 'startup and the pane share one preparation');
-  assert.equal(f.spawns.length, 0, 'no worker starts before Node.js is ready');
+  assert.equal(f.spawns.length, 0, 'no worker starts before MainSequence is ready');
   let shown = JSON.stringify(await f.pane());
-  assert.match(shown, /Downloading Node\.js for MainSequence \(once, about 30 MB\)/);
-  assert.doesNotMatch(shown, /nodejs\.org/, 'the launcher\'s own words stay private');
+  assert.match(shown, /Downloading MainSequence for this machine \(once for this version\)/);
+  assert.doesNotMatch(shown, /github\.com|darwin-arm64/, 'the launcher\'s own words stay private');
   release(); await settle();
   shown = JSON.stringify(await f.pane());
-  assert.doesNotMatch(shown, /Downloading Node\.js/);
-  assert.ok(f.spawns.length > 0, 'startup work ran on the prepared Node');
+  assert.doesNotMatch(shown, /Downloading MainSequence/);
+  assert.ok(f.spawns.length > 0, 'startup work ran');
   await f.press('tab-Settings'); await f.press('toggle-runtime');
-  assert.match(JSON.stringify(await f.pane()), /runtime\/node-v24\.24\.0-darwin-arm64\/node/, 'Settings names the Node in use');
+  assert.match(JSON.stringify(await f.pane()), /Runs on.*MainSequence program .*mainsequence-claude-v0\.4\.41-darwin-arm64\/mainsequence-claude/, 'Settings names what MainSequence runs on');
   await f.press('tab-Projects'); await settle();
-  assert.equal(f.prepares.length, 1, 'later work reuses the prepared Node');
+  assert.equal(f.prepares.length, 1, 'later work does not prepare again');
 });
 
-test('Node.js that could not be got ready is named in the header with Try again, and nothing runs until it is', async () => {
+test('a machine with Node.js 22+ runs the worker on it: Settings names it and nothing is downloaded', async () => {
   const { register } = await load();
-  let prepared = { stderr: 'MainSequence: could not download Node.js from https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz. Check the connection, or install Node.js 22 or newer.\n', code: 127 };
+  const f = fixture({ prepare: () => ({ stdout: 'node /opt/homebrew/bin/node\n', code: 0 }) });
+  register(f.on); await f.emit('session.start', { surface: 'desktop' });
+  await f.pane(); await settle();
+  assert.doesNotMatch(JSON.stringify(await f.pane()), /Downloading/);
+  await f.press('tab-Settings'); await f.press('toggle-runtime');
+  assert.match(JSON.stringify(await f.pane()), /Runs on.*Node\.js \/opt\/homebrew\/bin\/node/);
+});
+
+test('MainSequence that could not get ready is named in the header with Try again, and nothing runs until it is', async () => {
+  const { register } = await load();
+  let prepared = { stderr: 'MainSequence: could not download MainSequence from https://github.com/example/releases/download/v0.4.41/mainsequence-claude-v0.4.41-linux-x64.tar.xz. Check the connection, or install Node.js 22 or newer.\n', code: 127 };
   const f = fixture({ prepare: () => prepared }); register(f.on); await f.emit('session.start', { surface: 'desktop' });
   await f.pane(); await settle();
   let tree = await f.pane(), shown = JSON.stringify(tree);
-  assert.match(shown, /MainSequence could not download Node\.js\. Check the connection and try again, or install Node\.js 22 or newer/);
-  assert.doesNotMatch(shown, /nodejs\.org|linux-x64/);
+  assert.match(shown, /MainSequence could not download its program for this machine\. Check the connection and try again, or install Node\.js 22 or newer/);
+  assert.doesNotMatch(shown, /github\.com|linux-x64/);
   assert.ok(f.find(tree, 'runtime-retry'));
-  assert.equal(f.spawns.length, 0, 'no worker starts without Node.js');
+  assert.equal(f.spawns.length, 0, 'no worker starts');
   assert.equal(f.prepares.length, 1, 'a failed preparation is not retried behind the person\'s back');
-  prepared = { stdout: '/fixture/node\n', code: 0 };
+  prepared = { stdout: 'program /fixture/program\n', code: 0 };
   await f.press('runtime-retry'); await settle();
   tree = await f.pane();
   assert.equal(f.find(tree, 'runtime-retry'), undefined);
@@ -425,7 +435,7 @@ test('Node.js that could not be got ready is named in the header with Try again,
   assert.ok(f.spawns.length > 0, 'Try again runs the startup work');
 });
 
-test('a Node.js executable set in Settings runs the worker as is; the old default "node" means MainSequence chooses', async () => {
+test('a Node.js executable set in Settings runs the worker as is; empty or the old default "node" goes through the launcher', async () => {
   const { runWorker } = await load();
   const run = async nodePath => {
     const argvs = [];
@@ -433,7 +443,7 @@ test('a Node.js executable set in Settings runs the worker as is; the old defaul
       argvs.push(input.argv);
       const prepare = input.argv[2] === '--prepare';
       const child = (async function* () {
-        yield { stream: 'stdout', text: prepare ? '/found/node\n' : JSON.stringify({ type: 'result', id: 'x', result: success('status', {}) }) + '\n' };
+        yield { stream: 'stdout', text: prepare ? 'program /found/mainsequence-claude\n' : JSON.stringify({ type: 'result', id: 'x', result: success('status', {}) }) + '\n' };
         return { code: 0, signal: null };
       })();
       child.result = Promise.resolve({ code: 0, signal: null }); return child;
@@ -446,35 +456,37 @@ test('a Node.js executable set in Settings runs the worker as is; the old defaul
   assert.deepEqual((await run('/custom/node')).argvs, [['/custom/node', '/plugin/dist/claudeRunner.js']]);
   for (const automatic of ['', 'node']) {
     const { argvs, state } = await run(automatic);
-    assert.deepEqual(argvs, [['/bin/sh', '/plugin/runtime/mainsequence-node.sh', '--prepare'], ['/found/node', '/plugin/dist/claudeRunner.js']]);
-    assert.equal(state.nodeExecutable, '/found/node');
+    assert.deepEqual(argvs, [['/bin/sh', '/plugin/runtime/mainsequence-run.sh', '--prepare', '/plugin/dist/claudeRunner.js'], ['/bin/sh', '/plugin/runtime/mainsequence-run.sh', '/plugin/dist/claudeRunner.js']]);
+    assert.deepEqual(state.runtimeChoice, { kind: 'program', path: '/found/mainsequence-claude' });
   }
 });
 
-test('a Node.js MainSequence chose that no longer starts is chosen again on the next request', async () => {
+test('a launcher that can no longer get MainSequence ready during work says why in the header, never in its own words', async () => {
   const { runWorker } = await load();
-  const child = (async function* () { throw new Error("ENOENT: no such file or directory, posix_spawn '/gone/node'"); })();
-  child.result = Promise.resolve(undefined);
-  const $ = { plugin: { root: '/plugin' }, process: { spawn: () => child }, clock: { after: () => ({ cancel() {} }) },
+  const child = (async function* () { yield { stream: 'stderr', text: 'MainSequence: the downloaded MainSequence program did not match its pinned SHA-256 and was discarded.\n' }; return { code: 127, signal: null }; })();
+  child.result = Promise.resolve({ code: 127, signal: null });
+  const $ = { plugin: { root: '/plugin' }, ui: { invalidate() {} }, process: { spawn: () => child }, clock: { after: () => ({ cancel() {} }) },
     session: { cwd: async () => '/work' }, fs: { exists: async () => true } };
-  const state = { cwd: '/work', fields: { nodePath: '' }, nodeExecutable: '/gone/node' };
+  const state = { cwd: '/work', fields: { nodePath: '' }, runtimeChoice: { kind: 'program', path: '/gone/mainsequence-claude' } };
   const result = await runWorker($, state, { protocolVersion: 1, id: 'x', request: { scope: 'devtools', request: { action: 'status' } } }, {}, () => {});
-  assert.equal(result.error.code, 'NODE_NOT_STARTED');
-  assert.match(result.summary, /couldn't start the Node\.js MainSequence chose.*Try again/);
-  assert.doesNotMatch(result.summary, /Executable overrides|command -v/, 'nobody has to set a path for Node.js they never installed');
-  assert.equal(state.nodeExecutable, '', 'the next request gets Node.js ready again');
+  assert.equal(result.error.code, 'RUNTIME_UNAVAILABLE');
+  assert.match(result.summary, /did not match its pinned checksum.*Try again/);
+  assert.doesNotMatch(result.summary, /MainSequence: |SHA-256/);
+  assert.equal(state.runtimeProblem, result.summary, 'the header shows it with Try again');
+  assert.equal(state.runtimeChoice, null);
 });
 
 test('each launcher failure maps to a fixed message that never repeats the launcher\'s words', async () => {
   const { runtimeProblem } = await import(pathToFileURL(path.resolve(__dirname, '../manifests/claude/hooks/model.mjs')).href);
   const cases = [
-    ['MainSequence: the downloaded Node.js did not match its pinned SHA-256 and was discarded.', /did not match its pinned checksum/],
-    ['MainSequence: neither curl nor wget is available to download Node.js.', /could not download Node\.js/],
-    ['MainSequence: this machine (Linux riscv64) has no Node.js 22 or newer, and there is no official Node.js build to download for it. Install Node.js 22 or newer.', /no official Node\.js build.*Install Node\.js 22 or newer/],
-    ['MainSequence: the downloaded Node.js does not run on this machine. Install Node.js 22 or newer.', /does not run on this machine/],
+    ['MainSequence: the downloaded MainSequence program did not match its pinned SHA-256 and was discarded.', /did not match its pinned checksum/],
+    ['MainSequence: neither curl nor wget is available to download MainSequence.', /could not download its program/],
+    ['MainSequence: this machine (Linux riscv64) has no Node.js 22 or newer, and MainSequence has no program for it. Install Node.js 22 or newer.', /has no program for the machine.*Install Node\.js 22 or newer/],
+    ['MainSequence: this machine has no Node.js 22 or newer, and this build of the plugin comes without MainSequence\'s program. Install Node.js 22 or newer.', /comes without its program.*marketplace/],
+    ['MainSequence: the downloaded MainSequence program does not run on this machine. Install Node.js 22 or newer.', /program does not run on the machine/],
     ['MainSequence: MAINSEQUENCE_NODE is /secret/path/node, which is not Node.js 22 or newer.', /MAINSEQUENCE_NODE does not point to Node\.js 22/],
-    ['MainSequence: could not unpack the downloaded Node.js.', /could not unpack/],
-    ['', /could not get Node\.js ready/],
+    ['MainSequence: could not unpack the downloaded MainSequence program.', /could not unpack/],
+    ['', /could not get ready/],
   ];
   for (const [stderr, message] of cases) {
     const text = runtimeProblem(stderr);

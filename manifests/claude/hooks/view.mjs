@@ -271,9 +271,10 @@ export function renderPane(ui, state, actions, options = {}) {
           button('diagnostics', 'Run diagnostics', project('runtime-diagnostics')),
           state.results['projects.runtime-diagnostics']?.status === 'failure' && status('error', state.results['projects.runtime-diagnostics'].summary),
           toggle('runtime-paths', 'Executable overrides'),
-          line('Node.js executable', f.nodePath.trim() && f.nodePath.trim() !== 'node' ? f.nodePath.trim() : state.nodeExecutable || 'Not ready yet'),
+          line('Runs on', f.nodePath.trim() && f.nodePath.trim() !== 'node' ? `Node.js ${f.nodePath.trim()}`
+            : state.runtimeChoice ? `${state.runtimeChoice.kind === 'program' ? 'MainSequence program' : 'Node.js'} ${state.runtimeChoice.path}` : 'Not ready yet'),
           state.expanded['runtime-paths'] && column([input('nodePath', 'Node.js executable', 'Automatic'),
-            caption('Leave it empty: MainSequence uses a Node.js 22 or newer on this machine, or downloads the official Node.js once.')]),
+            caption('Leave it empty: MainSequence runs on a Node.js 22 or newer on this machine, or downloads its own program once per version.')]),
           state.results['projects.runtime-diagnostics'] && toggle('runtime-details', 'Details'),
           state.expanded['runtime-details'] && Code({ source: resultText(state.results['projects.runtime-diagnostics']), language: 'json', wrap: 'wrap' }),
         ]),

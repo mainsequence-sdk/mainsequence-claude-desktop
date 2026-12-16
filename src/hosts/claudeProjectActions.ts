@@ -60,8 +60,8 @@ export function createClaudeProjectActions(options: ClaudeProjectOptions) {
       } else if (request.action === 'runtime-diagnostics') {
         data = { version: options.version ?? 'unknown', nodeVersion: process.version,
           platform: `${process.platform} ${process.arch}`, pluginRoot: options.pluginRoot, configPath: options.configPath,
-          bundleHealth: { compiledEntry: await fs.stat(path.join(__dirname, '..', 'claudeRunner.js')).then(item => item.isFile()).catch(() => false),
-            projectAdapter: await fs.stat(path.join(__dirname, 'claudeProjectActions.js')).then(item => item.isFile()).catch(() => false),
+          bundleHealth: { compiledEntry: await fs.stat(path.join(options.pluginRoot ?? path.join(__dirname, '..', '..'), 'dist', 'claudeRunner.js')).then(item => item.isFile()).catch(() => false),
+            projectAdapter: await fs.stat(path.join(options.pluginRoot ?? path.join(__dirname, '..', '..'), 'dist', 'hosts', 'claudeProjectActions.js')).then(item => item.isFile()).catch(() => false),
             ...(options.pluginRoot ? { pluginRoot: await fs.stat(options.pluginRoot).then(item => item.isDirectory()).catch(() => false) } : {}) },
           capabilities: { pickFolder: Boolean(options.pickFolder), openContainer: Boolean(options.openContainer),
             openFolder: Boolean(options.host.openFolder), signedTerminal: Boolean(options.host.openTerminal) } };

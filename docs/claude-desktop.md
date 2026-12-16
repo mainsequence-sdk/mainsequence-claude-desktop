@@ -69,22 +69,26 @@ Command Center is redrawn on its own.
 
 Git/SSH, uv for Python, npm for frontend repositories and Docker/buildx for builds are
 required only for the corresponding operations. They are not installed silently.
-### Node.js
+### What the worker runs on
 
-The worker runs on Node.js, which nobody has to install. Before the first worker of a
-session runs, the plugin's launcher (`runtime/mainsequence-node.sh`, from devtools) picks a
-Node.js 22 or newer: MainSequence's own copy if it downloaded one before, otherwise one on
-the machine (`PATH`, Homebrew, `/usr/local`, Volta, nvm, fnm, asdf, mise or n). With none,
-it downloads the official Node.js build for the machine once, about 30 MB, and keeps it only
-if its SHA-256 matches the hash pinned in the launcher. The copy is kept in MainSequence's
-own folder (`~/Library/Application Support/MainSequenceCLI/runtime` on macOS,
-`~/.config/mainsequence/runtime` on Linux) and shared with the Codex plugin. While it
-downloads, the pane's header says so; if it cannot, the header names why with **Try
-again**, and nothing runs until then.
+Nobody has to install Node.js. Every worker starts through the plugin's launcher
+(`runtime/mainsequence-run.sh`, from devtools):
 
-To use a particular Node.js 22 or newer, set its path under **Settings → Advanced →
-Runtime & diagnostics → Executable overrides → Node.js executable**; Settings shows the
-Node.js in use. Empty means automatic.
+1. A Node.js 22 or newer already on the machine (`PATH`, Homebrew, `/usr/local`, Volta,
+   nvm, fnm, asdf, mise or n) runs the worker, and nothing is downloaded.
+2. Otherwise the worker runs in **MainSequence's program** for this plugin version: the
+   worker and Node.js in one executable. Each release builds it for macOS (Apple silicon
+   and Intel) and Linux (x64 and arm64) and attaches it to its GitHub release; the plugin
+   pins each one's SHA-256 in `runtime/program.txt`. The launcher downloads the one for the
+   machine once per version (about 25 MB) and keeps it only if the hash matches and it
+   runs, in `~/Library/Application Support/MainSequenceCLI/programs` on macOS or
+   `~/.config/mainsequence/programs` on Linux. A version unused for two weeks is removed.
+
+The pane gets this ready once per session, before the first worker. While the program
+downloads, the header says so; if it cannot, the header names why with **Try again**, and
+nothing runs until then. **Settings → Advanced → Runtime & diagnostics** shows what the
+worker runs on. To use a particular Node.js 22 or newer, set its path under **Executable
+overrides → Node.js executable**; empty means automatic.
 
 ## Home
 

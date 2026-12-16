@@ -22,10 +22,21 @@ const lock = require('../package-lock.json').packages['node_modules/@dev-mainseq
 if (lock.version !== pkg.dependencies['@dev-mainsequence/devtools'] || !lock.integrity ||
   lock.resolved !== `https://registry.npmjs.org/@dev-mainsequence/devtools/-/devtools-${lock.version}.tgz`) throw new Error('Release must pin a registry devtools package with integrity.');
 const tag = `v${pkg.version}`, filename = `mainsequence-claude-desktop-${pkg.version}.zip`;
+// Every platform's program, pinned in the plugin's runtime/program.txt, is downloaded from this release.
+const { PLATFORMS, ARCHIVES } = require('@dev-mainsequence/devtools/program/build.cjs');
+const programs = PLATFORMS.flatMap(platform => ARCHIVES.map(ext => `mainsequence-claude-v${pkg.version}-${platform}.${ext}`));
+for (const name of programs) if (!fs.existsSync(path.join(root, 'programs', name))) throw new Error(`A release publishes every platform's program; ${name} is missing.`);
+// The plugin being published pins exactly these files.
+const pinned = fs.readFileSync(path.join(root, 'claude', 'runtime', 'program.txt'), 'utf8');
+for (const name of programs) {
+  const [, platformArchive] = /-v[^-]+-(.+)$/.exec(name), digest = require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(root, 'programs', name))).digest('hex');
+  if (!pinned.split('\n').includes(`sha256 ${platformArchive} ${digest}`)) throw new Error(`runtime/program.txt does not pin ${name} as built.`);
+}
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'mainsequence-claude-release-'));
 try {
   const snapshot = path.join(temporary, 'artifacts'); fs.mkdirSync(snapshot);
   for (const name of [filename, filename + '.sha256']) fs.copyFileSync(path.join(root, 'artifacts', name), path.join(snapshot, name));
+  for (const name of programs) fs.copyFileSync(path.join(root, 'programs', name), path.join(snapshot, name));
   fs.cpSync(path.join(root, 'artifacts/claude-distribution'), path.join(snapshot, 'claude-distribution'), { recursive: true });
   run(process.execPath, [path.join(__dirname, 'verify-claude-distribution.cjs')], root, false, { ...process.env, MS_CLAUDE_ARTIFACTS_DIR: snapshot });
   const catalogFile = '.claude-plugin/marketplace.json';
@@ -53,7 +64,7 @@ try {
     release = JSON.parse(run('gh', ['release', 'view', tag, '--repo', repository, '--json', 'isDraft,assets,tagName'], root, true));
   }
   const download = path.join(temporary, 'download'); fs.mkdirSync(download);
-  for (const name of [filename, filename + '.sha256']) {
+  for (const name of [filename, filename + '.sha256', ...programs]) {
     if (!release.assets.some(asset => asset.name === name)) {
       if (!release.isDraft) throw new Error('Published release missing asset; use a new version.');
       run('gh', ['release', 'upload', tag, '--repo', repository, path.join(snapshot, name)]);
