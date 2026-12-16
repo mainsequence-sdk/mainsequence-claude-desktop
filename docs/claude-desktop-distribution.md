@@ -9,9 +9,11 @@ package.json and lockfile; no shared source is maintained here.
 
 ## Install, update and remove
 
-Run `claude plugin install mainsequence --marketplace
-mainsequence-sdk/mainsequence-claude-desktop`, which adds the marketplace from this
-repository if needed and installs the plugin for the user (an older `claude` without
+From a chat in a local Code session, Claude runs its own engine
+(`"$CLAUDE_CODE_EXECPATH" plugin install mainsequence --marketplace
+mainsequence-sdk/mainsequence-claude-desktop`, the message is in the README), which adds
+the marketplace from this repository if needed and installs the plugin for the user. From
+a terminal, `claude plugin install` takes the same arguments (an older `claude` without
 `--marketplace` needs `plugin marketplace add` first). In Desktop, open **Customize →
 Plugins → Add marketplace → Add from repository**, enter this repository's GitHub URL
 and install **MainSequence** from `mainsequence-desktop`.
