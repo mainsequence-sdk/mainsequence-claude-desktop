@@ -97,7 +97,7 @@ export function loginNotice(auth, now) {
   return { kind, at, key: `${kind}:${at}`, when: loginWhen(at, now) };
 }
 export function initialState(options = {}) {
-  return { tab: 'Home', expanded: {}, initPromise: null, toolRefresh: null, mcpNames: {}, booting: null, booted: false, paneFault: null, selectPages: {}, codeDetail: null, codeFilter: 'all', toolsView: 'list', projectListView: false, homeStatusRequested: false, contextRevision: 0, initializing: false, repositoriesLoading: false, cwd: '', sessionId: '', ready: false, problem: '', version: '', closed: false,
+  return { tab: 'Home', expanded: {}, initPromise: null, nodeExecutable: '', runtimeProblem: '', runtimeNotice: '', runtimePromise: null, toolRefresh: null, mcpNames: {}, booting: null, booted: false, paneFault: null, selectPages: {}, codeDetail: null, codeFilter: 'all', toolsView: 'list', projectListView: false, homeStatusRequested: false, contextRevision: 0, initializing: false, repositoriesLoading: false, cwd: '', sessionId: '', ready: false, problem: '', version: '', closed: false,
     // Shared with the other sessions through the plugin store: the JSON each key last held here, and the writers' timers.
     shared: { settings: '', environments: '', view: '', signals: null }, remoteOperations: [], syncing: null, syncedAt: 0, syncTimer: null,
     settingsTimer: null, viewTimer: null, activityTimer: null, activityHeartbeat: null, activityPublished: false,
@@ -105,7 +105,7 @@ export function initialState(options = {}) {
     sharedFolder: '', folderTimer: null, folderReadAt: 0,
     fields: { backend: 'https://api.main-sequence.app', commandCenterUrl: '', projectSearch: '', root: '', baseDir: '', organization: '', repositoryUid: '', branch: '', projectType: '',
       image: '', platform: '', mcpSearch: '', mcpEnvironment: '', mcpTool: '', mcpArguments: '{}', agentSearch: '', codeSearch: '',
-      nodePath: typeof options.nodePath === 'string' && options.nodePath ? options.nodePath : 'node' },
+      nodePath: typeof options.nodePath === 'string' && options.nodePath ? options.nodePath : '' },
     projectPage: null, projectDetail: null, selectedProject: '', projectWorkspace: null, projectError: '', projectOpenMessage: '', projectsLoading: false, projectLoading: false, projectSetupRunning: false, projectListRevision: 0, projectDetailRevision: 0,
     workspaceAttachment: null, attachedRepositories: new Set(),
     editedSettings: new Set(), savedSettings: {}, environmentsLoading: false, environmentSelections: {}, preferencesLoading: false, operations: [], results: {}, selectedRepository: '', selectedLocal: '', selectedMcp: '',
@@ -163,12 +163,29 @@ export function fail(action, message, code = 'PROCESS_FAILED', uncertain = false
     error: { code, message }, ...(uncertain ? { effects: { state: 'partial-or-uncertain', message: 'The operation stopped before reporting completion. Inspect changes before retrying.' } } : {}) };
 }
 const NODE_SETTING = 'Settings → Advanced → Runtime & diagnostics → Executable overrides → Node.js executable';
+/** Devtools' Node launcher, copied into the plugin: it finds a Node 22+ or downloads the official build once. */
+export const LAUNCHER = 'runtime/mainsequence-node.sh';
+/** The Node executable the person chose. Empty, or the old default "node", means MainSequence chooses. */
+export const chosenNode = fields => { const value = String(fields?.nodePath || '').trim(); return value === 'node' ? '' : value; };
+/** Why the launcher could not get Node.js ready. Its stderr only selects the message and is never shown. */
+export function runtimeProblem(stderr) {
+  const text = String(stderr || ''), install = 'install Node.js 22 or newer on the machine this session runs on';
+  if (/did not match its pinned SHA-256/.test(text)) return `The Node.js MainSequence downloaded did not match its pinned checksum, so it was discarded. Try again; if it keeps happening, ${install}.`;
+  if (/could not download Node\.js|neither curl nor wget/.test(text)) return `MainSequence could not download Node.js. Check the connection and try again, or ${install}.`;
+  if (/no official Node\.js build|no pinned Node\.js build/.test(text)) return `There is no official Node.js build for the machine this session runs on. ${install[0].toUpperCase()}${install.slice(1)}, then try again.`;
+  if (/does not run on this machine/.test(text)) return `The Node.js MainSequence downloaded does not run on this machine. ${install[0].toUpperCase()}${install.slice(1)}, then try again.`;
+  if (/MAINSEQUENCE_NODE is/.test(text)) return 'MAINSEQUENCE_NODE does not point to Node.js 22 or newer. Fix or unset it, then try again.';
+  if (/could not unpack/.test(text)) return 'MainSequence could not unpack the Node.js it downloaded. Try again.';
+  return `MainSequence could not get Node.js ready. Try again, or ${install}.`;
+}
 /** Why the worker gave no answer, and what fixes it on the machine the session runs on. The child's
  * stderr only selects a message and is never shown: it can hold private output. */
-export function workerFailure(action, { nodePath, folder, sessionFolder = '', started, exit, stderr = '', tooLarge = false }) {
+export function workerFailure(action, { nodePath, automatic = false, folder, sessionFolder = '', started, exit, stderr = '', tooLarge = false }) {
   const node = nodePath || 'node', here = 'the machine this session runs on';
   if (!started && sessionFolder) return fail(action, `This session's folder (${sessionFolder}) no longer exists on ${here}, so MainSequence can't run there. `
     + 'Start a new Code session in a folder that exists.', 'SESSION_FOLDER_MISSING');
+  // The Node MainSequence chose went away (an uninstall, or a removed download): the next try chooses again.
+  if (!started && automatic) return fail(action, `Claude couldn't start the Node.js MainSequence chose on ${here}. Try again; MainSequence gets Node.js ready again first.`, 'NODE_NOT_STARTED');
   if (!started) return fail(action, `Claude couldn't start Node.js ("${node}") on ${here}, so MainSequence can't run. `
     + `Set ${NODE_SETTING} to the full path of Node 22 or later there (in a terminal on that machine, \`command -v node\` prints it), then try again.`, 'NODE_NOT_STARTED');
   if (/Cannot find module|MODULE_NOT_FOUND/.test(stderr)) return fail(action, `MainSequence's files are incomplete on ${here}: Node.js couldn't load the worker from ${folder}. `
@@ -177,6 +194,8 @@ export function workerFailure(action, { nodePath, folder, sessionFolder = '', st
     + `Run \`${node} --version\` on ${here}, and set ${NODE_SETTING} to Node 22 or later.`, 'NODE_TOO_OLD');
   if (tooLarge) return fail(action, 'The MainSequence worker sent more than 4 MB, so its answer was dropped. Narrow the request and try again.', 'WORKER_PROTOCOL', true);
   if (exit?.signal) return fail(action, `The MainSequence worker was stopped (${exit.signal}) before it answered. Try again; if it keeps happening, ${here} may be out of memory.`, 'WORKER_STOPPED', true);
+  if (typeof exit?.code === 'number' && exit.code !== 0 && automatic) return fail(action, `The MainSequence worker exited with code ${exit.code} before it answered. `
+    + 'Start a new Code session; if it keeps happening, reinstall MainSequence.', 'WORKER_EXITED', true);
   if (typeof exit?.code === 'number' && exit.code !== 0) return fail(action, `Node.js ("${node}") exited with code ${exit.code} before MainSequence answered. `
     + `Check that \`${node} --version\` prints v22 or later on ${here}; if it does, reinstall MainSequence there and start a new Code session.`, 'WORKER_EXITED', true);
   return fail(action, 'The MainSequence worker ended without an answer this pane reads, usually because the pane and the worker come from different MainSequence versions. '

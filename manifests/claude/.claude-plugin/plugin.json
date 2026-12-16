@@ -10,8 +10,8 @@
     "nodePath": {
       "type": "string",
       "title": "Node executable",
-      "description": "Node 22+ executable available to Claude Desktop",
-      "default": "node"
+      "description": "Optional. A Node.js 22+ executable to use. Leave it empty: MainSequence uses a Node.js 22+ on this machine or downloads the official Node.js once.",
+      "default": ""
     }
   }
 }

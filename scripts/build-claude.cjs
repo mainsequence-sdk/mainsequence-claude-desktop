@@ -51,6 +51,12 @@ for (const name of ['LICENSE', 'NOTICE']) {
   fs.copyFileSync(path.join(root, name), path.join(target, name));
   fs.copyFileSync(path.join(coreRoot, name), path.join(target, 'dist/vendor/devtools', name));
 }
+// Devtools' Node launcher: the pane starts every worker on the Node it finds or downloads once.
+const launcher = path.join(coreRoot, 'runtime/mainsequence-node.sh');
+if (!fs.existsSync(launcher)) throw new Error(`${core.name}@${core.version} has no runtime/mainsequence-node.sh; the plugin needs devtools with the Node launcher.`);
+fs.mkdirSync(path.join(target, 'runtime'), { recursive: true });
+fs.copyFileSync(launcher, path.join(target, 'runtime/mainsequence-node.sh'));
+fs.chmodSync(path.join(target, 'runtime/mainsequence-node.sh'), 0o755);
 fs.writeFileSync(path.join(target, 'dist/vendor/devtools/package.json'), JSON.stringify({ name: core.name, version: core.version, main: './index.js' }, null, 2) + '\n');
 fs.cpSync(path.join(root, 'docs'), path.join(target, 'docs'), { recursive: true });
 fs.cpSync(path.join(root, 'third_party'), path.join(target, 'third_party'), { recursive: true });

@@ -113,7 +113,7 @@ function fixture(options = {}) {
     return { type, props };
   }]));
   let nextCalls = 0, draft = options.draft || '', hostSessionId = options.hostSessionId || 'session-1', now = 1000, cwd = options.cwd || '/work/repo';
-  const spawns = [];
+  const spawns = [], prepares = [];
   const json = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   const on = (event, matcher, hook) => {
     if (typeof matcher === 'function') { hook = matcher; matcher = {}; }
@@ -139,8 +139,17 @@ function fixture(options = {}) {
     process: {
       run: async () => ({ exitCode: 0, stdout: JSON.stringify({ claudeAiOauth: { accessToken: 'secret-new-token', expiresAt: 1000000 } }), stderr: '' }),
       spawn: input => {
+        // Devtools' launcher gets Node.js ready once per session; the workers then start on the Node it printed.
+        if (input.argv[2] === '--prepare') {
+          assert.deepEqual(input.argv, ['/bin/sh', '/plugin/runtime/mainsequence-node.sh', '--prepare']); prepares.push(input);
+          // `wait` holds the launcher between its stderr (a download starting) and its answer.
+          const answer = (options.prepare || (() => ({ stdout: '/fixture/node\n', code: 0 })))();
+          const stream = (async function* () { if (answer.stderr) yield { stream: 'stderr', text: answer.stderr }; await answer.wait; if (answer.stdout) yield { stream: 'stdout', text: answer.stdout }; return { code: answer.code, signal: null }; })();
+          stream.result = Promise.resolve(answer.wait).then(() => ({ code: answer.code, signal: null }));
+          return stream;
+        }
         assert.ok(input.input && !Object.hasOwn(input, 'stdin'));
-        assert.deepEqual(input.argv, ['node', '/plugin/dist/claudeRunner.js']);
+        assert.deepEqual(input.argv, [options.node || '/fixture/node', '/plugin/dist/claudeRunner.js']);
         spawns.push(input.cwd);
         assert.equal(input.cwd, cwd);
         const envelope = JSON.parse(input.input); calls.push(envelope);
@@ -175,7 +184,7 @@ function fixture(options = {}) {
   const openWorkspace = async () => { if (!find(await pane(), 'toggle-workspace')) await press('tab-Settings'); if (!find(await pane(), 'field-baseDir')) await press('toggle-workspace'); };
   /** Runs the pending one-shot timers of these delays (the shared-state writers), as their time passing would. */
   const fire = async (...delays) => { for (const timer of timers.filter(t => t.once && !t.cancelled && !t.fired && delays.includes(t.ms))) { timer.fired = true; timer.callback(); } await flush(); };
-  return { hooks, $, on, emit, pane, press, field, openWorkspace, fire, calls, tools, registered, timers, env, stores, find, get draft() { return draft; }, set draft(value) { draft = value; }, set hostSessionId(value) { hostSessionId = value; }, get nextCalls() { return nextCalls; }, get now() { return now; }, set now(value) { now = value; }, spawns, set cwd(value) { cwd = value; } };
+  return { hooks, $, on, emit, pane, press, field, openWorkspace, fire, prepares, calls, tools, registered, timers, env, stores, find, get draft() { return draft; }, set draft(value) { draft = value; }, set hostSessionId(value) { hostSessionId = value; }, get nextCalls() { return nextCalls; }, get now() { return now; }, set now(value) { now = value; }, spawns, set cwd(value) { cwd = value; } };
 }
 
 test('one native pane has six sections, a status header with Settings and Activity, and no above-prompt launcher', async () => {
@@ -316,7 +325,7 @@ test('worker protocol rejects malformed result and cancellation closes the real 
   const originalReturn = child.return.bind(child); child.return = async value => { closed++; return originalReturn(value); };
   child.result = Promise.resolve({ code: 0 });
   const $ = { plugin: { root: '/plugin' }, process: { spawn: () => child }, clock: { after: () => ({ cancel() {} }) } };
-  const result = await runWorker($, { cwd: '/work', fields: { nodePath: 'node' } }, { protocolVersion: 1, id: 'x', request: { scope: 'devtools', request: { action: 'status' } } }, {}, () => {});
+  const result = await runWorker($, { cwd: '/work', fields: { nodePath: 'node' }, nodeExecutable: '/fixture/node' }, { protocolVersion: 1, id: 'x', request: { scope: 'devtools', request: { action: 'status' } } }, {}, () => {});
   assert.equal(result.status, 'failure'); assert.equal(result.effects.state, 'partial-or-uncertain'); assert.equal(closed, 1);
   assert.equal(result.error.code, 'WORKER_PROTOCOL');
 });
@@ -372,6 +381,105 @@ test('a worker that cannot start because the session folder is gone says so, not
   assert.match(result.summary, /This session's folder \(\/work\/deleted-worktree\) no longer exists.*new Code session/);
   assert.doesNotMatch(result.summary, /Node\.js/);
   assert.notEqual(result.effects?.state, 'partial-or-uncertain', 'a worker that never ran changed nothing');
+});
+
+test('MainSequence gets Node.js ready once per session, shows the one-time download, and starts every worker on it', async () => {
+  const { register } = await load();
+  const node = '/fixture/home/Library/Application Support/MainSequenceCLI/runtime/node-v24.24.0-darwin-arm64/node';
+  let release; const wait = new Promise(resolve => { release = resolve; });
+  const f = fixture({ node, prepare: () => ({ stderr: 'MainSequence: downloading Node.js v24.24.0 for darwin-arm64 from https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.xz (once, about 30 MB)…\n', wait, stdout: `${node}\n`, code: 0 }) });
+  register(f.on); await f.emit('session.start', { surface: 'desktop' });
+  await f.pane(); await flush(); await f.pane(); await flush();
+  assert.equal(f.prepares.length, 1, 'startup and the pane share one preparation');
+  assert.equal(f.spawns.length, 0, 'no worker starts before Node.js is ready');
+  let shown = JSON.stringify(await f.pane());
+  assert.match(shown, /Downloading Node\.js for MainSequence \(once, about 30 MB\)/);
+  assert.doesNotMatch(shown, /nodejs\.org/, 'the launcher\'s own words stay private');
+  release(); await settle();
+  shown = JSON.stringify(await f.pane());
+  assert.doesNotMatch(shown, /Downloading Node\.js/);
+  assert.ok(f.spawns.length > 0, 'startup work ran on the prepared Node');
+  await f.press('tab-Settings'); await f.press('toggle-runtime');
+  assert.match(JSON.stringify(await f.pane()), /runtime\/node-v24\.24\.0-darwin-arm64\/node/, 'Settings names the Node in use');
+  await f.press('tab-Projects'); await settle();
+  assert.equal(f.prepares.length, 1, 'later work reuses the prepared Node');
+});
+
+test('Node.js that could not be got ready is named in the header with Try again, and nothing runs until it is', async () => {
+  const { register } = await load();
+  let prepared = { stderr: 'MainSequence: could not download Node.js from https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz. Check the connection, or install Node.js 22 or newer.\n', code: 127 };
+  const f = fixture({ prepare: () => prepared }); register(f.on); await f.emit('session.start', { surface: 'desktop' });
+  await f.pane(); await settle();
+  let tree = await f.pane(), shown = JSON.stringify(tree);
+  assert.match(shown, /MainSequence could not download Node\.js\. Check the connection and try again, or install Node\.js 22 or newer/);
+  assert.doesNotMatch(shown, /nodejs\.org|linux-x64/);
+  assert.ok(f.find(tree, 'runtime-retry'));
+  assert.equal(f.spawns.length, 0, 'no worker starts without Node.js');
+  assert.equal(f.prepares.length, 1, 'a failed preparation is not retried behind the person\'s back');
+  prepared = { stdout: '/fixture/node\n', code: 0 };
+  await f.press('runtime-retry'); await settle();
+  tree = await f.pane();
+  assert.equal(f.find(tree, 'runtime-retry'), undefined);
+  assert.doesNotMatch(JSON.stringify(tree), /could not download/);
+  assert.equal(f.prepares.length, 2);
+  assert.ok(f.spawns.length > 0, 'Try again runs the startup work');
+});
+
+test('a Node.js executable set in Settings runs the worker as is; the old default "node" means MainSequence chooses', async () => {
+  const { runWorker } = await load();
+  const run = async nodePath => {
+    const argvs = [];
+    const $ = { plugin: { root: '/plugin' }, ui: { invalidate() {} }, clock: { after: () => ({ cancel() {} }) }, process: { spawn: input => {
+      argvs.push(input.argv);
+      const prepare = input.argv[2] === '--prepare';
+      const child = (async function* () {
+        yield { stream: 'stdout', text: prepare ? '/found/node\n' : JSON.stringify({ type: 'result', id: 'x', result: success('status', {}) }) + '\n' };
+        return { code: 0, signal: null };
+      })();
+      child.result = Promise.resolve({ code: 0, signal: null }); return child;
+    } } };
+    const state = { cwd: '/work', fields: { nodePath } };
+    const result = await runWorker($, state, { protocolVersion: 1, id: 'x', request: { scope: 'devtools', request: { action: 'status' } } }, {}, () => {});
+    assert.equal(result.status, 'success');
+    return { argvs, state };
+  };
+  assert.deepEqual((await run('/custom/node')).argvs, [['/custom/node', '/plugin/dist/claudeRunner.js']]);
+  for (const automatic of ['', 'node']) {
+    const { argvs, state } = await run(automatic);
+    assert.deepEqual(argvs, [['/bin/sh', '/plugin/runtime/mainsequence-node.sh', '--prepare'], ['/found/node', '/plugin/dist/claudeRunner.js']]);
+    assert.equal(state.nodeExecutable, '/found/node');
+  }
+});
+
+test('a Node.js MainSequence chose that no longer starts is chosen again on the next request', async () => {
+  const { runWorker } = await load();
+  const child = (async function* () { throw new Error("ENOENT: no such file or directory, posix_spawn '/gone/node'"); })();
+  child.result = Promise.resolve(undefined);
+  const $ = { plugin: { root: '/plugin' }, process: { spawn: () => child }, clock: { after: () => ({ cancel() {} }) },
+    session: { cwd: async () => '/work' }, fs: { exists: async () => true } };
+  const state = { cwd: '/work', fields: { nodePath: '' }, nodeExecutable: '/gone/node' };
+  const result = await runWorker($, state, { protocolVersion: 1, id: 'x', request: { scope: 'devtools', request: { action: 'status' } } }, {}, () => {});
+  assert.equal(result.error.code, 'NODE_NOT_STARTED');
+  assert.match(result.summary, /couldn't start the Node\.js MainSequence chose.*Try again/);
+  assert.doesNotMatch(result.summary, /Executable overrides|command -v/, 'nobody has to set a path for Node.js they never installed');
+  assert.equal(state.nodeExecutable, '', 'the next request gets Node.js ready again');
+});
+
+test('each launcher failure maps to a fixed message that never repeats the launcher\'s words', async () => {
+  const { runtimeProblem } = await import(pathToFileURL(path.resolve(__dirname, '../manifests/claude/hooks/model.mjs')).href);
+  const cases = [
+    ['MainSequence: the downloaded Node.js did not match its pinned SHA-256 and was discarded.', /did not match its pinned checksum/],
+    ['MainSequence: neither curl nor wget is available to download Node.js.', /could not download Node\.js/],
+    ['MainSequence: this machine (Linux riscv64) has no Node.js 22 or newer, and there is no official Node.js build to download for it. Install Node.js 22 or newer.', /no official Node\.js build.*Install Node\.js 22 or newer/],
+    ['MainSequence: the downloaded Node.js does not run on this machine. Install Node.js 22 or newer.', /does not run on this machine/],
+    ['MainSequence: MAINSEQUENCE_NODE is /secret/path/node, which is not Node.js 22 or newer.', /MAINSEQUENCE_NODE does not point to Node\.js 22/],
+    ['MainSequence: could not unpack the downloaded Node.js.', /could not unpack/],
+    ['', /could not get Node\.js ready/],
+  ];
+  for (const [stderr, message] of cases) {
+    const text = runtimeProblem(stderr);
+    assert.match(text, message, stderr); assert.doesNotMatch(text, /secret|riscv64|MainSequence: /);
+  }
 });
 
 test('older bundled engines show a guard instead of running worker operations', async () => {
@@ -535,7 +643,7 @@ test('late repository results cannot restore a previous backend selection', asyn
   const {register}=await load();const f=fixture();register(f.on);await f.emit('session.start');
   await f.openWorkspace(); await f.field('backend','https://old.example');
   const originalSpawn=f.$.process.spawn;let finish;
-  f.$.process.spawn=input=>{
+  f.$.process.spawn=input=>{ if (input.argv[2] === '--prepare') return originalSpawn(input);
     const envelope=JSON.parse(input.input);
     if(envelope.request.request.action!=='repositories')return originalSpawn(input);
     const gate=new Promise(resolve=>{finish=resolve});
@@ -693,7 +801,7 @@ async function agentFixture(options={}) {
 }
 function delayRequest(f,action,uid) {
  const original=f.$.process.spawn;let release;
- f.$.process.spawn=input=>{
+ f.$.process.spawn=input=>{ if (input.argv[2] === '--prepare') return original(input);
   const envelope=JSON.parse(input.input),r=envelope.request.request;
   if(r.action!==action || (uid&&r.agentUid!==uid))return original(input);
   const gate=new Promise(resolve=>{release=resolve}), child=original(input);
@@ -792,7 +900,7 @@ test('agent icons are re-checked every ten minutes while Agents is shown, with t
  assert.deepEqual(media[3].known, { [agentUid]: '"tag-two"' }, 'the new tag is held from then on');
  assert.ok((await shown()).includes('<text>two</text>'));
  // A failed re-check keeps the drawn icon and its tag.
- const unavailable = f.$.process.spawn; f.$.process.spawn = input => { const envelope = JSON.parse(input.input); if (envelope.request.request.action !== 'agent-icons') return unavailable(input);
+ const unavailable = f.$.process.spawn; f.$.process.spawn = input => { if (input.argv[2] === '--prepare') return unavailable(input); const envelope = JSON.parse(input.input); if (envelope.request.request.action !== 'agent-icons') return unavailable(input);
    const line = JSON.stringify({ type: 'result', id: envelope.id, result: { schemaVersion: 1, action: 'agent-icons', status: 'failure', summary: 'Optional media unavailable' } }) + '\n';
    const stream = (async function* () { yield { stream: 'stdout', text: line }; return { code: 0, signal: null }; })(); stream.result = Promise.resolve({ code: 0, signal: null }); return stream; };
  await tick(); assert.ok((await shown()).includes('<text>two</text>')); f.$.process.spawn = unavailable;
@@ -1138,7 +1246,7 @@ async function setupFixture() {
   f.find(await f.pane(), 'repository-branch').props.onSelect('main'); await flush();
   const original = f.$.process.spawn;
   let finish;
-  f.$.process.spawn = input => {
+  f.$.process.spawn = input => { if (input.argv[2] === '--prepare') return original(input);
     const envelope = JSON.parse(input.input);
     if (envelope.request.request.action !== 'setup') return original(input);
     f.calls.push(envelope);
@@ -1301,7 +1409,7 @@ test('slow MCP tool reads cannot block discovery or replace another selected MCP
   register(f.on); await f.emit('session.start'); await f.press('tab-Tools');
   // Oldest pending catalog request (the two mcp-catalog reads of a registration, then each mcp-tools detail read) is released first.
   const original = f.$.process.spawn, gates = [];
-  f.$.process.spawn = input => {
+  f.$.process.spawn = input => { if (input.argv[2] === '--prepare') return original(input);
     const envelope = JSON.parse(input.input);
     if (!['mcp-tools', 'mcp-catalog'].includes(envelope.request.request.action)) return original(input);
     let release; const gate = new Promise(resolve => { release = resolve; }); gates.push(release);
@@ -1905,7 +2013,7 @@ test('icons of up to eight agents load in one worker, and the batches run at the
   const { register } = await load(); const f = fixture({ respond: agentsRespond(12) }); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await settle();
   const original = f.$.process.spawn, batches = []; let release; const gate = new Promise(resolve => { release = resolve; });
-  f.$.process.spawn = input => {
+  f.$.process.spawn = input => { if (input.argv[2] === '--prepare') return original(input);
     const r = JSON.parse(input.input).request.request; if (r.action !== 'agent-icons') return original(input);
     batches.push(r.agentUids.length); const child = original(input);
     const stream = (async function* () { await gate; for await (const chunk of child) yield chunk; })(); stream.result = child.result; return stream;
@@ -2073,7 +2181,7 @@ function signInFixture({ localNetwork = true, copied = true, url = signInUrl, pa
   const { f } = loginFixture({ endsAt: localTime(2, 7, 16) });
   const original = f.$.process.spawn, copies = [], login = { cancelled: false };
   f.$.ui.copy = async args => { copies.push(args); return copied ? { isCopied: true } : { isCopied: false, reason: 'no clipboard' }; };
-  f.$.process.spawn = input => {
+  f.$.process.spawn = input => { if (input.argv[2] === '--prepare') return original(input);
     const envelope = JSON.parse(input.input);
     if (envelope.request.request.action !== 'login') return original(input);
     f.calls.push(envelope);

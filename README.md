@@ -16,8 +16,10 @@ MainSequence records that you connected it.
 ## Install
 
 You need Claude Desktop with local Code sessions and plugin support (the plugin's startup
-guard requires the bundled Code engine 2.1.286 or newer), Node 22 or newer, and a
-MainSequence account. Repository setup needs Git and SSH; Python repositories need `uv`,
+guard requires the bundled Code engine 2.1.286 or newer) and a MainSequence account.
+You don't need to install Node.js: the plugin uses a Node.js 22 or newer already on the
+machine, or downloads the official Node.js once (about 30 MB, checked against a pinned
+SHA-256) and keeps it for MainSequence alone. Repository setup needs Git and SSH; Python repositories need `uv`,
 Vite + React repositories need npm; local image builds need Docker with buildx. None of
 these are installed silently. The plugin runs on macOS and Linux. On Windows the shared
 sign-in cannot be kept between sessions, so the plugin is not supported there yet.
@@ -64,9 +66,9 @@ The pane header always shows the plugin's version and whether a newer one is pub
 session to use the new version. If the updater cannot run from the session, the pane
 lists the manual steps: refresh the marketplace, update the plugin and start a fresh Code
 session. `/reload-plugins` only reloads the installed copy. To install a specific build, download
-a release ZIP and use **Add plugin → Upload plugin**. If Claude cannot find Node, set its
-path in the plugin's Node executable setting or under **Settings → Advanced → Runtime &
-diagnostics → Executable overrides**.
+a release ZIP and use **Add plugin → Upload plugin**. To run MainSequence on a particular
+Node.js 22 or newer, set its path under **Settings → Advanced → Runtime & diagnostics →
+Executable overrides**.
 
 ## Sign in and choose an environment
 

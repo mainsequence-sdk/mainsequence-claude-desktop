@@ -9,8 +9,7 @@ comes from MainSequencePublic.
 
 ## Installation and opening
 
-Use Claude Desktop with function-hook plugins and streaming process support, plus
-Node 22+. The bundled Code engine tested during development is 2.1.295; the version
+Use Claude Desktop with function-hook plugins and streaming process support. The bundled Code engine tested during development is 2.1.295; the version
 of a separately installed command-line client does not establish GUI compatibility.
 The startup guard rejects engines older than 2.1.286; this is not a claim that every
 intermediate build has been tested.
@@ -70,9 +69,22 @@ Command Center is redrawn on its own.
 
 Git/SSH, uv for Python, npm for frontend repositories and Docker/buildx for builds are
 required only for the corresponding operations. They are not installed silently.
-If Desktop cannot locate Node, configure its absolute path through the plugin's
-Node executable setting or **Settings → Advanced → Runtime & diagnostics →
-Executable overrides**.
+### Node.js
+
+The worker runs on Node.js, which nobody has to install. Before the first worker of a
+session runs, the plugin's launcher (`runtime/mainsequence-node.sh`, from devtools) picks a
+Node.js 22 or newer: MainSequence's own copy if it downloaded one before, otherwise one on
+the machine (`PATH`, Homebrew, `/usr/local`, Volta, nvm, fnm, asdf, mise or n). With none,
+it downloads the official Node.js build for the machine once, about 30 MB, and keeps it only
+if its SHA-256 matches the hash pinned in the launcher. The copy is kept in MainSequence's
+own folder (`~/Library/Application Support/MainSequenceCLI/runtime` on macOS,
+`~/.config/mainsequence/runtime` on Linux) and shared with the Codex plugin. While it
+downloads, the pane's header says so; if it cannot, the header names why with **Try
+again**, and nothing runs until then.
+
+To use a particular Node.js 22 or newer, set its path under **Settings → Advanced →
+Runtime & diagnostics → Executable overrides → Node.js executable**; Settings shows the
+Node.js in use. Empty means automatic.
 
 ## Home
 
@@ -528,7 +540,7 @@ remove projects. Use MainSequence's confirmed Sign out action only when desired.
 If the pane is missing, verify a local Code session with the plugin enabled, then
 use `/ms`. When the worker gives no answer, the pane says which step failed on the machine
 the session runs on, and what fixes it: the session's folder no longer exists (a deleted
-worktree), Node.js could not start from the configured path, the plugin's worker files are missing there, Node.js is older than 22, Node.js exited with
+worktree), Node.js could not be got ready or could not start from the configured path, the plugin's worker files are missing there, Node.js is older than 22, Node.js exited with
 a code, the worker was stopped by a signal, or it ended without an answer the pane reads
 (a pane and worker from different versions). What the worker wrote to stderr only picks
 the message and is never shown. Then open **Settings → Advanced → Runtime & diagnostics**.

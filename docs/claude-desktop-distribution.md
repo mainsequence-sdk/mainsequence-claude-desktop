@@ -17,7 +17,8 @@ a terminal, `claude plugin install` takes the same arguments (an older `claude` 
 `--marketplace` needs `plugin marketplace add` first). In Desktop, open **Customize →
 Plugins → Add marketplace → Add from repository**, enter this repository's GitHub URL
 and install **MainSequence** from `mainsequence-desktop`.
-The catalog pins a versioned ZIP and SHA-256 digest. Node 22+ is required, and the
+The catalog pins a versioned ZIP and SHA-256 digest. Node.js need not be installed: the
+plugin uses a Node.js 22 or newer on the machine or downloads the official build once. The
 [guide](claude-desktop.md) lists project-operation prerequisites. Installation does
 not need this source checkout or runtime npm downloads.
 
