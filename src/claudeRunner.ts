@@ -15,6 +15,11 @@ const RELEASE_ACTIONS = new Set(['deployment-release-history', 'deployment-activ
 import { announceSignInPage } from './hosts/claudeSignIn';
 import { CLAUDE_PLUGIN_UPDATE_ACTIONS, createClaudePluginUpdate } from './hosts/claudePluginUpdate';
 
+/** The plugin signs in under its own client id, so the platform records that Claude was connected.
+ * Every session service the worker builds carries it: until the plugin has signed in once with the
+ * saved session of a backend and person, devtools reports it signed out and the pane offers the sign-in. */
+export const CLAUDE_CLIENT_ID = 'mainsequence-claude-desktop-plugin';
+
 export async function main(): Promise<void> {
   const controller = new AbortController();
   const stop = () => controller.abort();
@@ -44,9 +49,10 @@ export async function main(): Promise<void> {
       const result = await host.runProcess({ executable, args: [root], cwd: root, signal: controller.signal, timeoutMs: 15_000 });
       if (result.exitCode !== 0) throw new ToolingError('PROCESS_FAILED', 'The system folder viewer could not open.');
     };
-    const tooling = createDevTools({ host, signal: controller.signal, allowMcpSkills: true });
+    const signal = controller.signal, clientId = CLAUDE_CLIENT_ID;
+    const tooling = createDevTools({ host, signal, clientId, allowMcpSkills: true });
     const build = await fs.readFile(path.join(__dirname, '..', 'build-info.json'), 'utf8').then(text => JSON.parse(text)).catch(() => ({}));
-    const projects = createClaudeProjectActions({ host, signal: controller.signal, pluginRoot: path.resolve(__dirname, '..'), version: build.version,
+    const projects = createClaudeProjectActions({ host, signal, clientId, pluginRoot: path.resolve(__dirname, '..'), version: build.version,
       pickFolder: process.platform === 'darwin' ? async () => {
         const result = await host.runProcess({ executable: '/usr/bin/osascript', args: ['-e', 'POSIX path of (choose folder with prompt "Choose a MainSequence repositories folder")'], cwd: process.cwd(), signal: controller.signal, timeoutMs: 120_000 });
         return result.exitCode === 0 ? result.stdout.trim() || undefined : undefined;
@@ -56,12 +62,12 @@ export async function main(): Promise<void> {
     const result = await executeClaudeEnvelope(envelope, { devtools: request => tooling.dispatch(request),
       projects: request => request.action === 'agent-icons'
         // Every Claude session's worker reads and refreshes one icon cache beside the other MainSequence state.
-        ? createClaudeAgentIcons({ host, signal: controller.signal, cacheDirectory: path.join(mainSequenceStateDirectory(), 'claude-desktop', 'agent-icons') }).dispatch(request)
+        ? createClaudeAgentIcons({ host, signal, clientId, cacheDirectory: path.join(mainSequenceStateDirectory(), 'claude-desktop', 'agent-icons') }).dispatch(request)
         : CLAUDE_DEPLOYMENT_ACTIONS.has(request.action)
-          ? createClaudeDeployments({ host, signal: controller.signal }).dispatch(request)
+          ? createClaudeDeployments({ host, signal, clientId }).dispatch(request)
           // Resource release deployment history, the active check and the bounded wait: devtools' shared reads.
           : RELEASE_ACTIONS.has(request.action)
-            ? createDeployments({ host, signal: controller.signal }).dispatch(request as DeploymentRequest)
+            ? createDeployments({ host, signal, clientId }).dispatch(request as DeploymentRequest)
           : CLAUDE_PLUGIN_UPDATE_ACTIONS.has(request.action)
             ? createClaudePluginUpdate({ host, signal: controller.signal, version: build.version }).dispatch(request) : projects.dispatch(request) });
     process.stdout.write(JSON.stringify({ type: 'result', id, result }) + '\n');

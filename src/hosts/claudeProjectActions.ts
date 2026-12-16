@@ -17,6 +17,8 @@ export const CLAUDE_PROJECT_ACTIONS = new Set([
 ]);
 export type ClaudeProjectOptions = {
   host: HostServices; signal?: AbortSignal; env?: NodeJS.ProcessEnv;
+  /** The plugin's sign-in client id (devtools `clientId`). */
+  clientId?: string;
   version?: string; pluginRoot?: string; configPath?: string;
   pickFolder?: (initialPath?: string) => Promise<string | undefined>;
   openContainer?: (root: string) => Promise<void>;
@@ -52,7 +54,7 @@ export function createClaudeProjectActions(options: ClaudeProjectOptions) {
         await writeWorkspacePreferences({ baseDir: request.baseDir }, { env: options.env, configPath: options.configPath });
         data = await readWorkspacePreferences({ env: options.env, configPath: options.configPath });
       } else if (request.action === 'workspace-profile') {
-        const session = createSessionService(options.host, { env: options.env, signal: options.signal });
+        const session = createSessionService(options.host, { env: options.env, signal: options.signal, clientId: options.clientId });
         const profile = await new RepositoryClient(session, requireBackend(request.backend)).getCurrentUserProfile();
         data = { organization: safeSlug(profile.organization || 'default') };
       } else if (request.action === 'runtime-diagnostics') {

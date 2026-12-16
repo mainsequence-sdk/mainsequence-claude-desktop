@@ -121,9 +121,9 @@ function logEntry(row: unknown) {
 }
 
 /** A read-only bridge over the public session service; the saved credentials never leave it. */
-export function createClaudeDeployments(options: { host: HostServices; signal?: AbortSignal; env?: NodeJS.ProcessEnv; fetch?: typeof fetch }) {
+export function createClaudeDeployments(options: { host: HostServices; signal?: AbortSignal; env?: NodeJS.ProcessEnv; fetch?: typeof fetch; clientId?: string }) {
   const transport = options.fetch ?? fetch;
-  const session = createSessionService(options.host, { env: options.env, signal: options.signal, requestTimeoutMs: 30_000,
+  const session = createSessionService(options.host, { env: options.env, signal: options.signal, requestTimeoutMs: 30_000, clientId: options.clientId,
     fetch: async (input, init) => {
       const response = await transport(input, init);
       // A run the reader may not see answers 404. Describe it without asserting existence,

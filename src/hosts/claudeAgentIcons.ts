@@ -126,14 +126,14 @@ export function nativeAgentIcon(bytes: Buffer, mime: string, icon: Pick<Icon, 'r
 /** A desktop media bridge over the public session service; credentials never leave it.
  * `cacheDirectory` shares idle icons between the workers of every Claude session; the runner passes it. */
 export function createClaudeAgentIcons(options: { host: HostServices; signal?: AbortSignal;
-  env?: NodeJS.ProcessEnv; fetch?: typeof fetch; cacheDirectory?: string; now?: () => number }) {
+  env?: NodeJS.ProcessEnv; fetch?: typeof fetch; cacheDirectory?: string; now?: () => number; clientId?: string }) {
   const transport = options.fetch ?? fetch, now = options.now ?? Date.now;
   // Revalidation: the hook's known ETag travels only to the canonical icon route it was read from,
   // as If-None-Match. A 304, or a 200 that carries the same tag again (the route sends ETags but
   // does not yet answer conditional requests), comes back as an "unchanged" record without bytes.
   // Icons load in parallel, so the tag is held per route.
   const conditional = new Map<string, string>();
-  const session = createSessionService(options.host, { env: options.env, signal: options.signal,
+  const session = createSessionService(options.host, { env: options.env, signal: options.signal, clientId: options.clientId,
     fetch: async (input, init) => {
       const url = new URL(String(input));
       const media = /^\/api\/v1\/command-center\/agents\/[a-f0-9-]{36}\/icon\/(?:[a-zA-Z0-9_-]+\/)?$/.test(url.pathname);

@@ -117,6 +117,14 @@ the account and connection state. **Check connection** verifies it; **Manage
 account** expands **Renew session** and the confirmed **Sign out** action. These use
 the existing shared machine-session service and concern MainSequence only.
 
+The plugin signs in under its own client id, `mainsequence-claude-desktop-plugin`, so
+MainSequence records that Claude is connected. On a machine where another MainSequence
+tool is already signed in, the plugin signs in once itself: until then it shows signed
+out, with "Claude has not signed in to MainSequence yet. Sign in once from here; your
+other MainSequence tools stay signed in." That sign-in becomes the shared session, and
+the other tools continue with it. After that, Claude uses the shared session like every
+other tool; a sign-in by another person asks for one more.
+
 While a sign-in waits for the browser (up to five minutes), the pane, and the band above
 the composer when it shows, say so with **Copy sign-in link** and **Cancel**. The link is
 the page the browser was sent to, for pasting into another browser; where the surface has
