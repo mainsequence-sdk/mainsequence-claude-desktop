@@ -130,6 +130,7 @@ test('Desktop pane renders native controls and dispatches a confirmed structured
   expect(await ui.find({ key: 'tab-Home' })).toBeDefined();
   expect(await ui.find({ key: 'tab-Settings' })).toBeDefined();
   await ui.press({ key: 'tab-Settings' });
+  await ui.press({ key: 'toggle-workspace' });
   await ui.input({ key: 'field-backend', text: 'https://fixture.example' });
   await clock.settle();
   await ui.press({ key: 'auth-status' });
@@ -467,6 +468,8 @@ test('a native pane opens on what another session left and shares its own sectio
   expect((await ui.find({key:'activity-row-other-1'}))?.text).toContain('Session other-project');
   expect(await ui.find({key:'cancel-other-1'})).toBeUndefined();
   await ui.press({key:'tab-Settings'}); await clock.settle();
+  expect(await ui.find({key:'field-baseDir'})).toBeUndefined();
+  await ui.press({key:'toggle-workspace'}); await clock.settle();
   expect((await ui.find({key:'field-baseDir'}))?.props.value).toBe('/shared/repos');
   expect((await ui.find({key:'field-commandCenterUrl'}))?.props.value).toBe('https://cc.example');
   await clock.advance(300); await clock.settle();

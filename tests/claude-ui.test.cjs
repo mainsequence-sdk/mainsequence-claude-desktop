@@ -171,9 +171,11 @@ function fixture(options = {}) {
     for (const child of tree.props?.children || []) { const found = find(child, key); if (found) return found; } };
   const press = async key => { const node = find(await pane(), key); assert.ok(node, `Missing ${key}`); node.props.onPress(); await flush(); };
   const field = async (key, value) => { const node = find(await pane(), `field-${key}`); assert.ok(node, `Missing field ${key}`); node.props.onInput(value); await flush(); };
+  /** Settings → Advanced → Workspace, opened the way a person opens it; an open section stays open. */
+  const openWorkspace = async () => { if (!find(await pane(), 'toggle-workspace')) await press('tab-Settings'); if (!find(await pane(), 'field-baseDir')) await press('toggle-workspace'); };
   /** Runs the pending one-shot timers of these delays (the shared-state writers), as their time passing would. */
   const fire = async (...delays) => { for (const timer of timers.filter(t => t.once && !t.cancelled && !t.fired && delays.includes(t.ms))) { timer.fired = true; timer.callback(); } await flush(); };
-  return { hooks, $, on, emit, pane, press, field, fire, calls, tools, registered, timers, env, stores, find, get draft() { return draft; }, set draft(value) { draft = value; }, set hostSessionId(value) { hostSessionId = value; }, get nextCalls() { return nextCalls; }, get now() { return now; }, set now(value) { now = value; }, spawns, set cwd(value) { cwd = value; } };
+  return { hooks, $, on, emit, pane, press, field, openWorkspace, fire, calls, tools, registered, timers, env, stores, find, get draft() { return draft; }, set draft(value) { draft = value; }, set hostSessionId(value) { hostSessionId = value; }, get nextCalls() { return nextCalls; }, get now() { return now; }, set now(value) { now = value; }, spawns, set cwd(value) { cwd = value; } };
 }
 
 test('one native pane has six sections, a status header with Settings and Activity, and no above-prompt launcher', async () => {
@@ -225,7 +227,7 @@ test('Desktop footer launcher survives pane closure and preserves native control
 
 test('native forms run structured actions without model APIs; mutating actions require explicit confirmation', async () => {
   const { register } = await load(); const f = fixture(); register(f.on); await f.emit('session.start');
-  await f.press('tab-Settings'); await f.field('backend', 'https://backend.example'); await f.press('auth-status');
+  await f.openWorkspace(); await f.field('backend', 'https://backend.example'); await f.press('auth-status');
   assert.deepEqual(f.calls.find(c => c.request?.request.action === 'auth-status' && c.request.request.check)?.request, { scope: 'devtools', request: { action: 'auth-status', backend: 'https://backend.example', check: true } });
   await f.press('tab-Code'); await f.press('code-open-session'); await f.field('root', '/work/selected');
   const before = f.calls.filter(c => c.request).length;
@@ -389,7 +391,7 @@ test('repositories list remote and local copies as rows; setup opens a detail wh
     if (action === 'setup') cloned = true;
     return success(action, {});
   } });
-  register(f.on); await f.emit('session.start'); await f.press('tab-Settings'); await f.field('baseDir', '/repos'); await f.press('tab-Code');
+  register(f.on); await f.emit('session.start'); await f.openWorkspace(); await f.field('baseDir', '/repos'); await f.press('tab-Code');
   let tree = await f.pane();
   assert.ok(f.find(tree, 'code-session'), 'the session folder is listed first');
   assert.ok(f.find(tree, 'setup-repository-repo-1')); assert.equal(f.find(tree, 'open-repository-repo-1'), undefined);
@@ -487,7 +489,7 @@ test('MainSequence login, renewal and logout remain available without touching C
   await f.press('tab-Settings'); await f.press('toggle-connection-actions'); await f.press('refresh-token');
   await f.press('logout'); await f.press('confirm-action'); assert.ok(f.find(await f.pane(), 'login')); assert.ok(f.find(await f.pane(), 'settings-login'));
   assert.equal(f.find(await f.pane(), 'save-settings'), undefined, 'settings are shared as they change, with no Save step');
-  await f.field('commandCenterUrl', 'https://cc.example'); await f.fire(800); const stored = f.calls.find(c => c.store === 'settings').value;
+  await f.openWorkspace(); await f.field('commandCenterUrl', 'https://cc.example'); await f.fire(800); const stored = f.calls.find(c => c.store === 'settings').value;
   assert.deepEqual(stored.provider, saved.provider); assert.equal(stored.claudeExecutable, saved.claudeExecutable); assert.equal(stored.commandCenterUrl, 'https://cc.example');
   for (const event of ['turn.start','turn.step','turn.complete','session.measure','classic.StopFailure']) assert.equal(f.hooks.some(h => h.event === event), false, event);
   await f.emit('session.end'); assert.deepEqual(Object.fromEntries(f.env), {HOME:'/fixture/home',...original});
@@ -521,7 +523,7 @@ test('startup reads existing MainSequence session without saving or rotating cre
   const {register}=await load(); const f=fixture({ respond: domain => success(domain.request.action, domain.request.action==='workspace-preferences' ? {backend:'https://saved.example',baseDir:'/existing/repos'} : {backend:'https://saved.example',authenticated:true,username:'saved@example.test'}) });
   register(f.on); await f.emit('session.start',{surface:'desktop'});
   for(const timer of f.timers.filter(t=>t.ms===0))timer.callback(); await flush();
-  assert.match(JSON.stringify(await f.pane()),/saved@example.test/); await f.press('tab-Settings'); const tree=await f.pane();
+  assert.match(JSON.stringify(await f.pane()),/saved@example.test/); await f.openWorkspace(); const tree=await f.pane();
   assert.equal(f.find(tree,'field-backend').props.value,'https://saved.example');
   assert.equal(f.find(tree,'field-baseDir').props.value,'/existing/repos');
   assert.equal(f.calls.some(c=>c.store),false);
@@ -531,7 +533,7 @@ test('startup reads existing MainSequence session without saving or rotating cre
 
 test('late repository results cannot restore a previous backend selection', async () => {
   const {register}=await load();const f=fixture();register(f.on);await f.emit('session.start');
-  await f.press('tab-Settings'); await f.field('backend','https://old.example');
+  await f.openWorkspace(); await f.field('backend','https://old.example');
   const originalSpawn=f.$.process.spawn;let finish;
   f.$.process.spawn=input=>{
     const envelope=JSON.parse(input.input);
@@ -540,7 +542,7 @@ test('late repository results cannot restore a previous backend selection', asyn
     const stream=(async function*(){await gate;yield{stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:success('repositories',[{uid:'old',code_repository_name:'Old backend repository',branches:[]}])})+'\n'};})();
     stream.result=Promise.resolve({code:0});return stream;
   };
-  await f.press('tab-Code');await f.press('tab-Settings');await f.field('backend','https://new.example');finish();await flush();
+  await f.press('tab-Code');await f.openWorkspace();await f.field('backend','https://new.example');finish();await flush();
   f.$.process.spawn=originalSpawn;await f.press('tab-Code');
   assert.doesNotMatch(JSON.stringify(await f.pane()),/Old backend repository/);
 });
@@ -549,7 +551,7 @@ test('late repository results cannot restore a previous backend selection', asyn
 test('actual defaults are editable before initialization and usable without saving even when login fails',async()=>{
  const {register}=await load();
  const f=fixture({respond:domain=>domain.request.action==='workspace-preferences'?success('workspace-preferences',{backend:'https://api.main-sequence.app',baseDir:'/fixture/home/mainsequence'}):{schemaVersion:1,action:domain.request.action,status:'failure',summary:'No saved session'}});
- register(f.on);await f.emit('session.start',{surface:'desktop'});await f.press('tab-Settings');
+ register(f.on);await f.emit('session.start',{surface:'desktop'});await f.openWorkspace();
  let tree=await f.pane();assert.equal(f.find(tree,'field-backend').props.value,'https://api.main-sequence.app');assert.equal(f.find(tree,'field-backend').props.placeholder,'');assert.equal(f.find(tree,'field-baseDir').props.value,'/fixture/home/mainsequence');
  for(const timer of f.timers.filter(t=>t.ms===0))timer.callback();await flush();
  await f.press('auth-status');assert.equal(f.calls.filter(c=>c.request).at(-1).request.request.backend,'https://api.main-sequence.app');
@@ -557,7 +559,7 @@ test('actual defaults are editable before initialization and usable without savi
 });
 test('saved and user-edited settings win over late defaults, with unknown saved fields retained',async()=>{
  const {register}=await load();const saved={backend:'https://existing.example',baseDir:'/existing',provider:{name:'keep'}};
- const f=fixture({saved,respond:d=>success(d.request.action,{backend:'https://discovered.example',baseDir:'/discovered'})});register(f.on);await f.emit('session.start',{surface:'desktop'});await f.press('tab-Settings');
+ const f=fixture({saved,respond:d=>success(d.request.action,{backend:'https://discovered.example',baseDir:'/discovered'})});register(f.on);await f.emit('session.start',{surface:'desktop'});await f.openWorkspace();
  await f.field('baseDir','/edited');for(const timer of f.timers.filter(t=>t.ms===0))timer.callback();await flush();
  const tree=await f.pane();assert.equal(f.find(tree,'field-backend').props.value,saved.backend);assert.equal(f.find(tree,'field-baseDir').props.value,'/edited');
  assert.equal(f.calls.some(c=>c.store),false,'an edit settles before it is shared');await f.fire(800);
@@ -601,19 +603,36 @@ test('saved MCP environment restores only its tools in a new session without cha
   return success(q.action,{});
  }});register(f.on);await f.emit('session.start',{surface:'desktop'});for(const timer of f.timers.filter(t=>t.ms===0))timer.callback();await flush();
  assert.equal(f.tools.length,1);assert.match(f.tools[0].description,/Research/);assert.equal(f.calls.some(c=>c.store),false);
- await f.press('tab-Settings');assert.equal(f.find(await f.pane(),'field-backend').props.value,backend);
+ await f.openWorkspace();assert.equal(f.find(await f.pane(),'field-backend').props.value,backend);
 });
 
 test('a folder chosen during startup survives preferences resolution without saving', async () => {
   const { register } = await load();
   const f = fixture({ respond: d => success(d.request.action, d.request.action === 'pick-folder'
     ? { path: '/chosen/repos' } : { backend: 'https://default.example', baseDir: '/default/repos' }) });
-  register(f.on); await f.emit('session.start', { surface: 'desktop' }); await f.press('tab-Settings');
+  register(f.on); await f.emit('session.start', { surface: 'desktop' }); await f.openWorkspace();
   await f.press('pick-base');
   for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback();
   await flush();
   assert.equal(f.find(await f.pane(), 'field-baseDir').props.value, '/chosen/repos');
   assert.equal(f.calls.some(c => c.store), false);
+});
+
+test('Settings keeps Workspace folded under Advanced and still shows a folder that could not be saved', async () => {
+  const { register } = await load();
+  const f = fixture({ respond: d => d.request.action === 'workspace-folder' ? failure('workspace-folder', 'The settings file is read-only.')
+    : success(d.request.action, d.request.action === 'pick-folder' ? { path: '/chosen/repos' } : { backend: 'https://default.example', baseDir: '/default/repos' }) });
+  register(f.on); await f.emit('session.start', { surface: 'desktop' }); await f.press('tab-Settings');
+  let tree = await f.pane();
+  assert.ok(f.find(tree, 'settings-login') || f.find(tree, 'auth-status'), 'the account card comes first');
+  assert.ok(f.find(tree, 'toggle-workspace'), 'Workspace is a section of Advanced');
+  for (const key of ['field-baseDir', 'field-backend', 'field-commandCenterUrl', 'pick-base']) assert.equal(f.find(tree, key), undefined, `${key} stays folded`);
+  assert.doesNotMatch(JSON.stringify(tree), /"Workspace"/, 'no separate Workspace card');
+  await f.openWorkspace(); await f.press('pick-base'); await f.press('toggle-workspace');
+  await f.fire(800, 300); await flush();
+  tree = await f.pane();
+  assert.equal(f.find(tree, 'field-baseDir'), undefined);
+  assert.match(JSON.stringify(tree), /could not be saved for Codex and the mainsequence CLI: The settings file is read-only/);
 });
 
 test('late tool registration cannot replace the current environment tool map', async () => {
@@ -954,6 +973,8 @@ test('opening the named workspace attaches both saved memberships, retries failu
   assert.ok(f.find(await f.pane(),'workspace-attach-retry'));fail=false;await f.press('workspace-attach-retry');
   assert.equal(f.calls.filter(c=>c.runCommand).length,3);assert.equal(f.calls.filter(c=>c.runCommand).at(-1).runCommand.args,w.repositories[1].path);
   assert.equal(f.find(await f.pane(),'workspace-attach-retry'),undefined);assert.match(JSON.stringify(await f.pane()),/Ontology: 2 repository checkouts attached/);
+  assert.match(JSON.stringify(f.find(await f.pane(),'section-content')),/Ontology: 2 repository checkouts attached/,'Home keeps the result');
+  await f.press('tab-Settings');assert.doesNotMatch(JSON.stringify(await f.pane()),/repository checkouts attached/,'other views do not repeat it');await f.press('tab-Home');
   assert.equal(f.calls.some(c=>c.submitted),false);
   const unrelated=fixture({stores});register(unrelated.on);await unrelated.emit('session.start',{surface:'desktop'});for(const timer of unrelated.timers.filter(t=>t.ms===0))timer.callback();await flush();
   assert.equal(unrelated.calls.some(c=>c.runCommand),false);
@@ -1112,7 +1133,7 @@ async function setupFixture() {
   const f = fixture({ respond: d => success(d.request.action,
     d.request.action === 'repositories' ? ['a', 'b'].map(uid => ({uid, code_repository_name: `Repo ${uid}`, branches:[{repository_branch:'main'},{repository_branch:'develop'}]}))
       : d.request.action === 'local-repositories' ? [] : d.request.action === 'setup' ? {root:'/repos/a'} : {}) });
-  register(f.on); await f.emit('session.start'); await f.press('tab-Settings'); await f.field('baseDir', '/repos'); await f.press('tab-Code');
+  register(f.on); await f.emit('session.start'); await f.openWorkspace(); await f.field('baseDir', '/repos'); await f.press('tab-Code');
   await f.press('setup-repository-a');
   f.find(await f.pane(), 'repository-branch').props.onSelect('main'); await flush();
   const original = f.$.process.spawn;
@@ -1745,10 +1766,10 @@ test('a backend in the background session follows before its MainSequence tools 
 
 test('settings changed in one session reach the others with no Save step, and each keeps its own This session card', async () => {
   const [a, b] = await sessions(sharedRespond);
-  await a.press('tab-Settings'); await a.field('commandCenterUrl', 'https://cc.example'); await a.field('baseDir', '/shared/repos');
+  await a.openWorkspace(); await a.field('commandCenterUrl', 'https://cc.example'); await a.field('baseDir', '/shared/repos');
   assert.equal(a.stores.has('settings'), false, 'typing settles before it is shared');
   await a.fire(800, 300);
-  let tree = await switchTo(b);
+  let tree = await switchTo(b); await b.openWorkspace(); tree = await b.pane();
   assert.equal(b.find(tree, 'field-baseDir').props.value, '/shared/repos');
   assert.equal(b.find(tree, 'field-commandCenterUrl').props.value, 'https://cc.example');
   assert.match(JSON.stringify(tree), /Changes apply to every MainSequence session/);
@@ -1762,8 +1783,8 @@ test('settings changed in one session reach the others with no Save step, and ea
 
 test('a session editing a setting keeps its own value until it is shared', async () => {
   const [a, b] = await sessions(sharedRespond);
-  await a.press('tab-Settings'); await a.field('commandCenterUrl', 'https://first.example'); await a.fire(800, 300);
-  await switchTo(b); await b.field('commandCenterUrl', 'https://typing.example');
+  await a.openWorkspace(); await a.field('commandCenterUrl', 'https://first.example'); await a.fire(800, 300);
+  await switchTo(b); await b.openWorkspace(); await b.field('commandCenterUrl', 'https://typing.example');
   await a.field('commandCenterUrl', 'https://second.example'); await a.fire(800);
   assert.equal(b.find(await switchTo(b), 'field-commandCenterUrl').props.value, 'https://typing.example');
   await b.fire(800);
@@ -2168,7 +2189,7 @@ function folderFixture({ shared, saved } = {}) {
 async function startFolder(f) {
   const { register } = await load(); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await settle();
-  await f.press('tab-Settings'); await settle();
+  await f.openWorkspace(); await settle();
 }
 const folderField = async f => f.find(await f.pane(), 'field-baseDir').props.value;
 
