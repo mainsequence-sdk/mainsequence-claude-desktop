@@ -495,6 +495,18 @@ test('MainSequence login, renewal and logout remain available without touching C
   assert.deepEqual(f.calls.filter(c => c.request?.request.action === 'login').map(c => c.request.scope), ['devtools']);
 });
 
+test('a first sign-in from Claude says the other MainSequence tools stay signed in', async () => {
+  const { register } = await load();
+  const f = fixture({ saved: { backend: 'https://backend.example', baseDir: '/repos' }, respond: domain =>
+    success(domain.request.action, domain.request.action === 'auth-status' ? { authenticated: false, clientSignInRequired: true, username: 'Zoë' } : {}) });
+  register(f.on); await f.emit('session.start'); await f.pane(); await flush();
+  const first = /Claude has not signed in to MainSequence yet\. Sign in once from here; your other MainSequence tools stay signed in\./;
+  assert.match(JSON.stringify(await f.pane()), first); assert.ok(f.find(await f.pane(), 'step-login'));
+  assert.doesNotMatch(JSON.stringify(await f.pane()), /Signed in as|session ended/);
+  await f.press('tab-Settings');
+  assert.match(JSON.stringify(await f.pane()), first); assert.ok(f.find(await f.pane(), 'settings-login'));
+});
+
 test('Activity has useful empty state navigation, real operation results and collapsed details', async () => {
   const { register } = await load(); const f=fixture(); register(f.on); await f.emit('session.start');
   await f.press('tab-Activity'); assert.match(JSON.stringify(await f.pane()), /No activity yet/);
@@ -2035,7 +2047,7 @@ test('a login that ended before startup shows when it ended and asks nothing of 
 });
 
 // The worker names the page sign-in opened: the pane and the band offer its link, and say when macOS keeps a browser from it.
-const signInUrl = 'http://dev-backend.test:8000/auth/cli/authorize/?client_id=mainsequence-cli&state=fixture-state';
+const signInUrl = 'http://dev-backend.test:8000/auth/cli/authorize/?client_id=mainsequence-claude-desktop-plugin&state=fixture-state';
 function signInFixture({ localNetwork = true, copied = true, url = signInUrl, page = {} } = {}) {
   const { f } = loginFixture({ endsAt: localTime(2, 7, 16) });
   const original = f.$.process.spawn, copies = [], login = { cancelled: false };
@@ -2097,7 +2109,7 @@ test('without a clipboard the sign-in link is shown to copy by hand, and a publi
 });
 
 // The worker read macOS's Local Network rule for the browser: the pane says what it found, not what may be.
-const lanSignInUrl = 'http://dev-backend.test:8000/auth/cli/authorize/?client_id=mainsequence-cli&state=fixture-state';
+const lanSignInUrl = 'http://dev-backend.test:8000/auth/cli/authorize/?client_id=mainsequence-claude-desktop-plugin&state=fixture-state';
 test('a browser with Local Network turned off is named as the reason the sign-in page cannot load', async () => {
   const { f } = signInFixture({ url: lanSignInUrl, page: { address: '192.168.50.7', browser: { name: 'Example Browser', access: 'denied', rules: 3 } } });
   await startLogin(f);

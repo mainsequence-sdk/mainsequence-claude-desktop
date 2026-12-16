@@ -9,8 +9,9 @@ deployment status of your repositories. It is the plugin `mainsequence` in the
 It is built on the shared [MainSequence developer tooling](https://github.com/mainsequence-sdk/mainsequence-devtools),
 which also powers the [VS Code extension](https://github.com/mainsequence-sdk/ms-vscode-extension)
 and the [Codex plugin](https://github.com/mainsequence-sdk/mainsequence-codex-plugin).
-One sign-in on your machine serves all three and the `mainsequence` and
-`command-center-sdk` command lines.
+One saved sign-in on your machine serves all three and the `mainsequence` and
+`command-center-sdk` command lines. Each of the three signs in once itself, so
+MainSequence records that you connected it.
 
 ## Install
 

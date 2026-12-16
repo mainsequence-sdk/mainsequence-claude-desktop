@@ -9,6 +9,8 @@ import { PLUGIN_VERSION } from './release.mjs';
 
 const VIEW_NOUN = { Code: 'your repositories', Projects: 'its projects', Agents: 'its agents', Tools: 'its MCP tools', Releases: 'its releases' };
 
+/** Shown while another MainSequence tool is signed in but Claude has not signed in once itself. */
+const FIRST_SIGN_IN = 'Claude has not signed in to MainSequence yet. Sign in once from here; your other MainSequence tools stay signed in.';
 export function signedInState(state) {
   const auth = state.results['devtools.auth-status'];
   const session = record(auth?.data);
@@ -175,7 +177,7 @@ export function renderPane(ui, state, actions, options = {}) {
     const recent = operations.slice(-3).reverse();
     const steps = [
       !signedIn && !state.initializing && { key: 'login', label: ended ? 'Sign in again' : 'Sign in with your browser',
-        detail: ended ? `Your MainSequence session ended ${notice.when}.` : signedOut && auth?.status === 'failure' ? auth.summary : 'Browse projects, agents and tools with your MainSequence account.' },
+        detail: ended ? `Your MainSequence session ended ${notice.when}.` : session.clientSignInRequired === true ? FIRST_SIGN_IN : signedOut && auth?.status === 'failure' ? auth.summary : 'Browse projects, agents and tools with your MainSequence account.' },
       signedIn && !f.mcpEnvironment && { key: 'environment', label: 'Choose an organization environment', detail: environmentsFailed ? environmentsFailed.summary : 'Projects, agents and tools are scoped to one environment.' },
       !f.baseDir && { key: 'folder', label: 'Choose a repositories folder', detail: 'Repositories and project workspaces are created there.' },
     ].filter(Boolean);
@@ -234,7 +236,8 @@ export function renderPane(ui, state, actions, options = {}) {
     body = column([
       card('MainSequence account', [
         state.initializing ? muted('Checking your saved connection…') : signedIn ? status('success', `Signed in as ${session.username || 'MainSequence account'}`) : auth?.status === 'failure' ? status('error', auth.summary)
-          : ended ? status('warning', `Your session ended ${notice.when}. Sign in again to use projects, agents and tools.`) : muted('Sign in with your browser to use projects, agents and tools.'),
+          : ended ? status('warning', `Your session ended ${notice.when}. Sign in again to use projects, agents and tools.`)
+          : muted(session.clientSignInRequired === true ? FIRST_SIGN_IN : 'Sign in with your browser to use projects, agents and tools.'),
         signedIn && caption([session.checked ? 'Connection verified' : 'Using your saved MainSequence session', notice && notice.kind !== 'ended' && `ends ${notice.when}`].filter(Boolean).join(' · ')),
         buttons([!signedIn && button('settings-login', busy('devtools', 'login') ? 'Opening sign-in…' : 'Sign in with browser', dev('login'), { primary: true, available: !busy('devtools', 'login') }),
           button('auth-status', 'Check connection', dev('auth-status', { check: true })),
