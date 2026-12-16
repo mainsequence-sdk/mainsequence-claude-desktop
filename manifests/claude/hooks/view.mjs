@@ -153,7 +153,8 @@ export function renderPane(ui, state, actions, options = {}) {
     state.tab !== 'Activity' && runningSetups.some(op => !(state.tab === 'Code' && state.codeDetail && !state.codeDetail.root && op.setupTarget === setupKey(f)))
       ? column(runningSetups.filter(op => !(state.tab === 'Code' && state.codeDetail && !state.codeDetail.root && op.setupTarget === setupKey(f))).map(op =>
       inline([status('warning', `Setting up ${op.context}: ${op.progress}`), button(`show-setup-activity-${op.id}`, 'View progress', () => actions.tab('Activity'), { plain: true, dim: true })], { flexWrap: 'wrap' })), { gap: 0 }) : null,
-    state.workspaceAttachment && inline([status(state.workspaceAttachment.error ? 'error' : state.workspaceAttachment.running ? 'warning' : 'success', state.workspaceAttachment.message),
+    // Attaching the project's repositories is shown on every view only while it runs or when it failed; Home keeps the result.
+    (state.workspaceAttachment?.running || state.workspaceAttachment?.error) && inline([status(state.workspaceAttachment.error ? 'error' : 'warning', state.workspaceAttachment.message),
       state.workspaceAttachment.error && button('workspace-attach-retry', 'Retry adding repositories', actions.attachWorkspace, { plain: true })], { flexWrap: 'wrap' }),
     state.problem && status('error', state.problem),
   ]);
@@ -190,6 +191,7 @@ export function renderPane(ui, state, actions, options = {}) {
       card('This session', [
         row('home-session', [title(basename(state.cwd) || 'Current folder'), caption(state.cwd)], [
           button('home-open-code', 'Open in Code', () => actions.openCode({ root: state.cwd }), { plain: true })]),
+        state.workspaceAttachment && !state.workspaceAttachment.running && !state.workspaceAttachment.error && caption(state.workspaceAttachment.message),
         forSession && context.branch && line('Branch', context.branch),
         forSession && sdkLine && line('SDK', sdkLine[1], sdkLine[0]),
         forSession && renderHomeDeployLine(p, state, actions, deployTarget(state, { root: state.cwd })),
@@ -245,17 +247,19 @@ export function renderPane(ui, state, actions, options = {}) {
         state.expanded['connection-actions'] && buttons([button('refresh-token', 'Renew session', dev('refresh-token')), button('logout', 'Sign out', mut('Sign out of MainSequence', dev('logout'), 'Remove the saved MainSequence login for this backend.'), { dim: true })]),
         ...['login', 'refresh-token', 'logout'].map(action => state.results[`devtools.${action}`]).filter(value => value?.status === 'failure').map(value => status('error', value.summary)),
       ]),
-      card('Workspace', [
-        input('baseDir', 'Code repositories folder'),
-        buttons([button('pick-base', 'Choose folder', project('pick-folder', { destination: 'baseDir' }), { plain: true })]),
-        input('backend', 'Backend URL'),
-        input('commandCenterUrl', 'Command Center URL (optional)'),
-        caption('Changes apply to every MainSequence session. The repositories folder is shared with Codex and the mainsequence CLI.'),
-        state.results['projects.workspace-folder']?.status === 'failure' && status('warning', `The repositories folder could not be saved for Codex and the mainsequence CLI: ${state.results['projects.workspace-folder'].summary}`),
-        state.preferencesLoading && muted('Loading workspace settings…'),
-        state.results['projects.workspace-preferences']?.status === 'failure' && status('warning', 'Saved workspace preferences could not be read. Check the displayed values before continuing.'),
-      ]),
       card('Advanced', [
+        // The folder and backend have working defaults, so they stay folded; a problem with them does not.
+        toggle('workspace', 'Workspace'),
+        state.results['projects.workspace-folder']?.status === 'failure' && status('warning', `The repositories folder could not be saved for Codex and the mainsequence CLI: ${state.results['projects.workspace-folder'].summary}`),
+        state.results['projects.workspace-preferences']?.status === 'failure' && status('warning', 'Saved workspace preferences could not be read. Check the values under Workspace before continuing.'),
+        state.expanded.workspace && column([
+          input('baseDir', 'Code repositories folder'),
+          buttons([button('pick-base', 'Choose folder', project('pick-folder', { destination: 'baseDir' }), { plain: true })]),
+          input('backend', 'Backend URL'),
+          input('commandCenterUrl', 'Command Center URL (optional)'),
+          caption('Changes apply to every MainSequence session. The repositories folder is shared with Codex and the mainsequence CLI.'),
+          state.preferencesLoading && muted('Loading workspace settings…'),
+        ]),
         toggle('runtime', 'Runtime & diagnostics'),
         state.expanded.runtime && column([
           line('Claude Code', state.version || 'Unknown'),

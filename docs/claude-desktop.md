@@ -128,6 +128,13 @@ new sign-in. It reads the existing local repositories preference when available;
 a missing preference defaults to the user's `mainsequence` home folder. These
 startup reads do not overwrite configuration.
 
+Settings opens on the MainSequence account. Everything else is a folded section of
+**Advanced**: **Workspace** (repositories folder, backend URL, Command Center URL),
+**Runtime & diagnostics** and **Local discovery**. Their defaults work, so nothing there is
+needed to start. A repositories folder that could not be saved for Codex and the CLI, or
+saved preferences that could not be read, is reported in Advanced even while Workspace is
+folded.
+
 Use **Sign in with browser** for MainSequence authorization. A signed-in card shows
 the account and connection state. **Check connection** verifies it; **Manage
 account** expands **Renew session** and the confirmed **Sign out** action. These use
@@ -187,7 +194,7 @@ selects the one the sessions share. A permission the account lacks (HTTP 403) is
 ordinary error and never asks for a sign-in. Any other failed environment load shows its
 reason with **Try again**.
 
-Workspace settings show actual editable values, not example placeholders. Saved
+Workspace settings (**Settings → Advanced → Workspace**) show actual editable values, not example placeholders. Saved
 plugin values take precedence. Otherwise, shared devtools resolves the backend from
 `MAINSEQUENCE_ENDPOINT`, then the existing MainSequence configuration, then
 `https://api.main-sequence.app`. The repositories folder is the one the `mainsequence`
@@ -345,8 +352,9 @@ An inaccessible parent repository does not hide an otherwise visible project bra
 3. Creates independent repository branch checkouts alongside that workspace or switches
    existing clean checkouts to their assigned branches, then opens the workspace in Claude.
 4. On startup in that folder, the enabled MainSequence plugin explicitly adds every
-   member checkout using Claude's native `/add-dir` command. It confirms attachment
-   separately from Git preparation and shows a retry control if any attachment fails.
+   member checkout using Claude's native `/add-dir` command. The pane header shows this
+   only while it runs, or with a retry control if any attachment fails; once every
+   checkout is attached, Home's **This session** card says so.
 
 The workspace manifest records all repository paths and branch UIDs. Multiple
 branches of one repository get separate checkouts. Source repositories keep their
