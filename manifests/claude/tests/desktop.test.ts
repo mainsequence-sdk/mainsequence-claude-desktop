@@ -9,6 +9,8 @@ test('large MCP catalogs remain usable within the native Select limit', async ($
   on('command.register', () => ({value:{command:'ms'}}));
   on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
   on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input), q = envelope.request.request;
     const data = q.action === 'mcp-environments' ? [{uid:'env',name:'Production'}]
       : ['mcp-list','mcp-discover'].includes(q.action) ? [{resource_release_uid:'release',name:'CRM',mcp_connection:{organization_environment_uid:'env'}}]
@@ -45,6 +47,8 @@ test('setup keeps progress beside disabled controls across native pane remounts'
   on('command.register', () => ({value:{command:'ms'}}));
   let setups = 0;
   on('process.spawn', async function* ($, e, next) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input), q = envelope.request.request;
     if (q.action === 'setup') {
       setups++;
@@ -85,6 +89,8 @@ test('Projects renders native branch links and confirms local setup before openi
   // Selecting an environment registers the read-only deployment status tool.
   on('tool.register',($,e)=>({value:{tool:`mcp__mainsequence__${e.name}`}}));
   on('process.spawn',async function*($,e){
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope=JSON.parse(e.input),q=envelope.request.request;requests.push(q);let data={};
     if(q.action==='workspace-preferences')data={backend:'https://fixture.example',baseDir:'/fixture/repos'};
     if(q.action==='mcp-environments')data=[{uid:id(2),name:'Research'}];
@@ -118,6 +124,8 @@ test('Desktop pane renders native controls and dispatches a confirmed structured
   on('ui.open', () => ({ value: undefined }));
   on('command.register', () => ({ value: { command: 'ms' } }));
   on('process.spawn', async function* ($, e, next) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input);
     requests.push(envelope.request);
     yield { stream: 'stdout', text: JSON.stringify({ type: 'result', id: envelope.id,
@@ -164,6 +172,8 @@ test('Desktop cancellation closes a waiting native process stream without waitin
   on('ui.open', () => ({ value: undefined }));
   on('command.register', () => ({ value: { command: 'ms' } }));
   on('process.spawn', async function* ($, e, next) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     if(JSON.parse(e.input).request.request.action==='workspace-preferences'){yield {stream:'stdout',text:JSON.stringify({type:'result',id:JSON.parse(e.input).id,result:{schemaVersion:1,status:'success',summary:'Defaults',data:{backend:'https://api.main-sequence.app',baseDir:'/fixture/user/mainsequence'}}})+'\n'};return {value:{code:0,signal:null}};}
     try {
       yield { stream: 'stdout', text: JSON.stringify({ type: 'progress', message: 'Fixture waiting' }) + '\n' };
@@ -204,6 +214,8 @@ test('MainSequence login uses shared auth while native Claude credentials remain
   on('ui.open', () => ({ value: undefined }));
   on('command.register', () => ({ value: { command: 'ms' } }));
   on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope=JSON.parse(e.input); requests.push(envelope.request);
     if(envelope.request.request.action==='login')signedIn=true;
     yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:envelope.request.request.action,status:'success',summary:'Fixture complete',data:{authenticated:signedIn,username:'fixture@example.test'}}})+'\n'};
@@ -242,6 +254,8 @@ test('Agents opens a bound session and fills the native draft without submitting
   // Capture the submitted prompt before inference: this test never contacts a model or real agent.
   on('prompt.submit',($,e)=>{prompts.push(e);return {drop:'Captured by the isolated test; no inference runs.'};});
   on('process.spawn',async function*($,e){
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope=JSON.parse(e.input),r=envelope.request.request;requests.push(r);let data={};
     if(r.action==='workspace-preferences')data={backend:'https://fixture.example',baseDir:'/fixture/user/mainsequence'};
     if(r.action==='auth-status')data={authenticated:true,username:'fixture@example.test'};
@@ -338,6 +352,8 @@ test('Ontology native startup adds both distinct repositories with exact saved p
   const added=[];
   on('command.run',{command:'add-dir'},($,e)=>{added.push(e.args);return {text:`Added ${e.args} as a working directory for this session`};});
   on('process.spawn',async function*($,e){
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope=JSON.parse(e.input),q=envelope.request.request;
     yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Fixture complete',data:q.action==='read-project-workspace'?workspace:{}}})+'\n'};
     return {value:{code:0,signal:null}};
@@ -362,6 +378,8 @@ test('Deployments: the Code detail opens a recorded workflow run with its timeli
   on('ui.open',()=>({value:undefined}));on('command.register',()=>({value:{command:'ms'}}));
   on('tool.register',($,e)=>({value:{tool:`mcp__mainsequence__${e.name}`}}));
   on('process.spawn',async function*($,e){
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope=JSON.parse(e.input),q=envelope.request.request;requests.push(q);let data:any={};
     if(q.action==='workspace-preferences')data={backend:'https://fixture.example',baseDir:'/fixture/repos'};
     if(q.action==='auth-status')data={authenticated:true,username:'fixture@example.test'};
@@ -407,6 +425,8 @@ test('the header offers a published plugin update and runs Claude’s updater on
   on('command.register', () => ({value:{command:'ms'}}));
   const actions: string[] = [];
   on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input), q = envelope.request.request;
     actions.push(q.action);
     const data = q.action === 'plugin-version' ? {running:'0.0.1',installed:'0.0.1',latest:'9.9.9',status:'update_available',updateSupported:true}
@@ -451,6 +471,8 @@ test('a native pane opens on what another session left and shares its own sectio
   on('command.register', () => ({value:{command:'ms'}}));
   on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
   on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input), q = envelope.request.request;
     const data = q.action === 'auth-status' ? {authenticated:true, username:'native@example.test'}
       : q.action === 'mcp-environments' ? [{uid:'research',name:'Research'},{uid:'prod',name:'Production'}]
@@ -494,6 +516,8 @@ test('a login ending within a day is warned above the composer and in the pane, 
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => { const { Text } = $.ui.resolve(e); return Text({ children: ['Existing composer band'] }); });
   const checks: boolean[] = [];
   on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input), q = envelope.request.request;
     if (q.action === 'auth-status') checks.push(!!q.check);
     const data = q.action === 'auth-status' ? {authenticated:clock.now() < endsAt, username:'fixture@example.test', sessionEndsAt:new Date(endsAt).toISOString()} : {};
@@ -539,6 +563,8 @@ test('a sign-in waiting for the browser offers its link to copy and says when ma
   const url = 'http://dev-backend.test:8000/auth/cli/authorize/?client_id=mainsequence-claude-desktop-plugin&state=fixture-state';
   let closed = false;
   on('process.spawn', async function* ($, e, next) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input), q = envelope.request.request;
     if (q.action === 'login') {
       try {
@@ -582,6 +608,8 @@ test('a browser with Local Network turned off is named in the pane and the band,
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => { const { Text } = $.ui.resolve(e); return Text({ children: ['Existing composer band'] }); });
   const url = 'http://dev-backend.test:8000/auth/cli/authorize/?client_id=mainsequence-claude-desktop-plugin&state=fixture-state';
   on('process.spawn', async function* ($, e, next) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input), q = envelope.request.request;
     if (q.action === 'login') {
       yield {stream:'stdout',text:JSON.stringify({type:'browser',id:envelope.id,url,localNetwork:true,address:'192.168.50.7',browser:{name:'Example Browser',access:'denied'}})+'\n'};

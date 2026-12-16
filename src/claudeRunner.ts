@@ -5,6 +5,7 @@ import { createDevTools } from '@dev-mainsequence/devtools';
 import { createNodeHost } from '@dev-mainsequence/devtools';
 import { ToolingError } from '@dev-mainsequence/devtools';
 import { mainSequenceStateDirectory } from '@dev-mainsequence/devtools';
+import { pluginRoot } from '@dev-mainsequence/devtools';
 import { CLAUDE_INPUT_LIMIT, claudeFailure, executeClaudeEnvelope, parseClaudeEnvelope } from './hosts/claudeProtocol';
 import { createClaudeProjectActions } from './hosts/claudeProjectActions';
 import { createClaudeAgentIcons } from './hosts/claudeAgentIcons';
@@ -51,8 +52,10 @@ export async function main(): Promise<void> {
     };
     const signal = controller.signal, clientId = CLAUDE_CLIENT_ID;
     const tooling = createDevTools({ host, signal, clientId, allowMcpSkills: true });
-    const build = await fs.readFile(path.join(__dirname, '..', 'build-info.json'), 'utf8').then(text => JSON.parse(text)).catch(() => ({}));
-    const projects = createClaudeProjectActions({ host, signal, clientId, pluginRoot: path.resolve(__dirname, '..'), version: build.version,
+    // A program does not live in the plugin's folder: the launcher names it.
+    const root = pluginRoot(path.resolve(__dirname, '..'));
+    const build = await fs.readFile(path.join(root, 'build-info.json'), 'utf8').then(text => JSON.parse(text)).catch(() => ({}));
+    const projects = createClaudeProjectActions({ host, signal, clientId, pluginRoot: root, version: build.version,
       pickFolder: process.platform === 'darwin' ? async () => {
         const result = await host.runProcess({ executable: '/usr/bin/osascript', args: ['-e', 'POSIX path of (choose folder with prompt "Choose a MainSequence repositories folder")'], cwd: process.cwd(), signal: controller.signal, timeoutMs: 120_000 });
         return result.exitCode === 0 ? result.stdout.trim() || undefined : undefined;

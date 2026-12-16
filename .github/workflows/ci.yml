@@ -16,3 +16,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run release:check
+      # The program a release builds for this platform: it must bundle, start and answer with no Node.js.
+      - run: node scripts/build-program.cjs
+      - name: The program runs the worker through the launcher with no Node.js
+        run: node scripts/check-program.cjs

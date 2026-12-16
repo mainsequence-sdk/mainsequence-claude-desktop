@@ -1,5 +1,5 @@
 import { VIEWS, PANE, initialState, meetsVersion, clean, record, rows, request, actionOptions, fail, publicValue, mcpDisplayName, setupKey, agentHandle, deployTarget,
-  basename, SHARED_SETTINGS, SEARCH_FIELDS, viewSnapshot, activityEntry, publishedOperation, remoteOperations, allOperations, ACTIVITY_KEEP_MS, loginNotice, LOGIN_WARN_MS, signInWaiting, workerFailure } from './model.mjs';
+  basename, SHARED_SETTINGS, SEARCH_FIELDS, viewSnapshot, activityEntry, publishedOperation, remoteOperations, allOperations, ACTIVITY_KEEP_MS, loginNotice, LOGIN_WARN_MS, signInWaiting, workerFailure, LAUNCHER, chosenNode, runtimeProblem } from './model.mjs';
 import { renderPane, renderRecovery, renderLoginBand } from './view.mjs';
 import { EMBLEM } from './branding.mjs';
 import { workspaceBinding } from './workspace.mjs';
@@ -556,6 +556,7 @@ function actionsFor($, state) {
     newAgentConversation: uid => { state.confirmation = { title: 'Start a new agent conversation', detail: 'The agent starts a separate conversation. An earlier request may still be running; this does not cancel it.', callback: () => talkToAgent($, state, uid, true) }; update($); },
     selectEnvironment: uid => background(selectEnvironment($, state, uid)),
     toggle: key => { state.expanded[key] = !state.expanded[key]; update($); },
+    retryRuntime: () => { state.runtimeProblem = ''; state.initPromise = null; void ensureInitialized($, state); },
     refreshOrganizationProjects: () => background(loadOrganizationProjects($, state)),
     nextProjects: () => background(loadOrganizationProjects($, state, (state.projectPage?.offset || 0) + 25)),
     previousProjects: () => background(loadOrganizationProjects($, state, Math.max(0, (state.projectPage?.offset || 0) - 25))),
@@ -1212,10 +1213,42 @@ export function register(on, options = {}) {
 }
 
 
+/** Gets MainSequence ready once per session, before any worker runs: a Node.js 22+ on the machine, or else this
+ * version's program, downloaded once by devtools' launcher. Concurrent requests share one preparation. */
+export async function ensureRuntime($, state) {
+  if (chosenNode(state.fields) || state.runtimeChoice || state.runtimeProblem) return;
+  state.runtimePromise ??= prepareRuntime($, state).finally(() => { state.runtimePromise = null; });
+  await state.runtimePromise;
+}
+
+async function prepareRuntime($, state) {
+  let found = '', stderr = '', exit, timer;
+  try {
+    const child = $.process.spawn({ argv: ['/bin/sh', `${$.plugin.root}/${LAUNCHER}`, '--prepare', `${$.plugin.root}/dist/claudeRunner.js`], cwd: $.plugin.root, input: '' });
+    timer = $.clock.after(900_000, () => child.return({ code: null, signal: 'SIGTERM' }));
+    for await (const chunk of child) {
+      if (chunk.stream === 'stdout') { if (found.length < 4096) found += chunk.text; continue; }
+      if (chunk.stream !== 'stderr') continue;
+      if (stderr.length < 16_384) stderr += chunk.text;
+      if (/downloading MainSequence/.test(chunk.text) && !state.runtimeNotice) { state.runtimeNotice = 'Downloading MainSequence for this machine (once for this version)…'; update($); }
+    }
+    exit = await child.result;
+  } catch { /* reported as a problem below */ } finally { timer?.cancel(); }
+  // "node <path>" or "program <path>": what every worker of this session runs on.
+  const [, kind, where] = /^(node|program) (\/[^\r\n]*)\n?$/.exec(found) || [];
+  if (exit?.code === 0 && kind) state.runtimeChoice = { kind, path: where };
+  else state.runtimeProblem = runtimeProblem(stderr);
+  state.runtimeNotice = ''; update($);
+}
+
 /** The engine's streaming process API takes input, not stdin (verified in 2.1.295). */
 export async function runWorker($, state, envelope, operation, onProgress) {
   const input = JSON.stringify(envelope);
   if (input.length > 1_000_000) return fail(envelope.request.request.action, 'The request is too large.', 'INVALID_REQUEST');
+  await ensureRuntime($, state);
+  const chosen = chosenNode(state.fields);
+  if (!chosen && state.runtimeProblem) return fail(envelope.request.request.action, state.runtimeProblem, 'RUNTIME_UNAVAILABLE');
+  const runner = `${$.plugin.root}/dist/claudeRunner.js`;
   let child;
   let timer;
   let pending = '';
@@ -1229,7 +1262,8 @@ export async function runWorker($, state, envelope, operation, onProgress) {
   let exit;
   const cwd = await syncCwd($, state);
   try {
-    child = $.process.spawn({ argv: [state.fields.nodePath, `${$.plugin.root}/dist/claudeRunner.js`], cwd, input });
+    // Through the launcher, which also names the plugin's folder to a program; a chosen Node.js runs the worker as is.
+    child = $.process.spawn({ argv: chosen ? [chosen, runner] : ['/bin/sh', `${$.plugin.root}/${LAUNCHER}`, runner], cwd, input });
     operation.cancel = () => { operation.cancelled = true; return child.return({ code: null, signal: 'SIGTERM' }); };
     timer = $.clock.after(1_800_000, () => { timedOut = true; return child.return({ code: null, signal: 'SIGTERM' }); });
     for await (const chunk of child) {
@@ -1274,9 +1308,15 @@ export async function runWorker($, state, envelope, operation, onProgress) {
   if (!started && !operation.cancelled && !timedOut && typeof cwd === 'string' && cwd) {
     try { folderMissing = (await $.fs.exists(cwd)) === false; } catch { /* unknown: name Node.js */ }
   }
+  // The launcher could not get MainSequence ready (its program went away and could not be downloaded again):
+  // the header says why, with Try again.
+  if (!chosen && exit?.code === 127 && /^MainSequence: /m.test(stderr) && !answer) {
+    state.runtimeProblem = runtimeProblem(stderr); state.runtimeChoice = null; update($);
+    return fail(action, state.runtimeProblem, 'RUNTIME_UNAVAILABLE');
+  }
   return operation.cancelled ? fail(action, 'The operation was cancelled.', 'CANCELLED', true)
     : timedOut ? fail(action, 'The operation timed out.', 'PROCESS_TIMEOUT', true)
-    : workerFailure(action, { nodePath: state.fields.nodePath, folder: `${$.plugin.root}/dist`, sessionFolder: folderMissing ? cwd : '', started, exit, stderr, tooLarge });
+    : workerFailure(action, { nodePath: chosen, automatic: !chosen, folder: `${$.plugin.root}/dist`, sessionFolder: folderMissing ? cwd : '', started, exit, stderr, tooLarge });
 }
 
 // Native host effect analysis follows $ only through functions in this module.

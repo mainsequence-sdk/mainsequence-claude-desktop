@@ -153,6 +153,9 @@ export function renderPane(ui, state, actions, options = {}) {
     state.tab !== 'Activity' && runningSetups.some(op => !(state.tab === 'Code' && state.codeDetail && !state.codeDetail.root && op.setupTarget === setupKey(f)))
       ? column(runningSetups.filter(op => !(state.tab === 'Code' && state.codeDetail && !state.codeDetail.root && op.setupTarget === setupKey(f))).map(op =>
       inline([status('warning', `Setting up ${op.context}: ${op.progress}`), button(`show-setup-activity-${op.id}`, 'View progress', () => actions.tab('Activity'), { plain: true, dim: true })], { flexWrap: 'wrap' })), { gap: 0 }) : null,
+    // Node.js is got ready once, before the first worker runs: shown only while it downloads, or when it could not.
+    state.runtimeNotice && status('warning', state.runtimeNotice),
+    state.runtimeProblem && inline([status('error', state.runtimeProblem), button('runtime-retry', 'Try again', actions.retryRuntime, { plain: true })], { flexWrap: 'wrap' }),
     // Attaching the project's repositories is shown on every view only while it runs or when it failed; Home keeps the result.
     (state.workspaceAttachment?.running || state.workspaceAttachment?.error) && inline([status(state.workspaceAttachment.error ? 'error' : 'warning', state.workspaceAttachment.message),
       state.workspaceAttachment.error && button('workspace-attach-retry', 'Retry adding repositories', actions.attachWorkspace, { plain: true })], { flexWrap: 'wrap' }),
@@ -268,7 +271,10 @@ export function renderPane(ui, state, actions, options = {}) {
           button('diagnostics', 'Run diagnostics', project('runtime-diagnostics')),
           state.results['projects.runtime-diagnostics']?.status === 'failure' && status('error', state.results['projects.runtime-diagnostics'].summary),
           toggle('runtime-paths', 'Executable overrides'),
-          state.expanded['runtime-paths'] && input('nodePath', 'Node.js executable', 'node'),
+          line('Runs on', f.nodePath.trim() && f.nodePath.trim() !== 'node' ? `Node.js ${f.nodePath.trim()}`
+            : state.runtimeChoice ? `${state.runtimeChoice.kind === 'program' ? 'MainSequence program' : 'Node.js'} ${state.runtimeChoice.path}` : 'Not ready yet'),
+          state.expanded['runtime-paths'] && column([input('nodePath', 'Node.js executable', 'Automatic'),
+            caption('Leave it empty: MainSequence runs on a Node.js 22 or newer on this machine, or downloads its own program once per version.')]),
           state.results['projects.runtime-diagnostics'] && toggle('runtime-details', 'Details'),
           state.expanded['runtime-details'] && Code({ source: resultText(state.results['projects.runtime-diagnostics']), language: 'json', wrap: 'wrap' }),
         ]),

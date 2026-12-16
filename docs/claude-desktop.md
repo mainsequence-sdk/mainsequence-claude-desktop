@@ -9,8 +9,7 @@ comes from MainSequencePublic.
 
 ## Installation and opening
 
-Use Claude Desktop with function-hook plugins and streaming process support, plus
-Node 22+. The bundled Code engine tested during development is 2.1.295; the version
+Use Claude Desktop with function-hook plugins and streaming process support. The bundled Code engine tested during development is 2.1.295; the version
 of a separately installed command-line client does not establish GUI compatibility.
 The startup guard rejects engines older than 2.1.286; this is not a claim that every
 intermediate build has been tested.
@@ -70,9 +69,26 @@ Command Center is redrawn on its own.
 
 Git/SSH, uv for Python, npm for frontend repositories and Docker/buildx for builds are
 required only for the corresponding operations. They are not installed silently.
-If Desktop cannot locate Node, configure its absolute path through the plugin's
-Node executable setting or **Settings → Advanced → Runtime & diagnostics →
-Executable overrides**.
+### What the worker runs on
+
+Nobody has to install Node.js. Every worker starts through the plugin's launcher
+(`runtime/mainsequence-run.sh`, from devtools):
+
+1. A Node.js 22 or newer already on the machine (`PATH`, Homebrew, `/usr/local`, Volta,
+   nvm, fnm, asdf, mise or n) runs the worker, and nothing is downloaded.
+2. Otherwise the worker runs in **MainSequence's program** for this plugin version: the
+   worker and Node.js in one executable. Each release builds it for macOS (Apple silicon
+   and Intel) and Linux (x64 and arm64) and attaches it to its GitHub release; the plugin
+   pins each one's SHA-256 in `runtime/program.txt`. The launcher downloads the one for the
+   machine once per version (about 25 MB) and keeps it only if the hash matches and it
+   runs, in `~/Library/Application Support/MainSequenceCLI/programs` on macOS or
+   `~/.config/mainsequence/programs` on Linux. A version unused for two weeks is removed.
+
+The pane gets this ready once per session, before the first worker. While the program
+downloads, the header says so; if it cannot, the header names why with **Try again**, and
+nothing runs until then. **Settings → Advanced → Runtime & diagnostics** shows what the
+worker runs on. To use a particular Node.js 22 or newer, set its path under **Executable
+overrides → Node.js executable**; empty means automatic.
 
 ## Home
 
@@ -528,7 +544,7 @@ remove projects. Use MainSequence's confirmed Sign out action only when desired.
 If the pane is missing, verify a local Code session with the plugin enabled, then
 use `/ms`. When the worker gives no answer, the pane says which step failed on the machine
 the session runs on, and what fixes it: the session's folder no longer exists (a deleted
-worktree), Node.js could not start from the configured path, the plugin's worker files are missing there, Node.js is older than 22, Node.js exited with
+worktree), Node.js could not be got ready or could not start from the configured path, the plugin's worker files are missing there, Node.js is older than 22, Node.js exited with
 a code, the worker was stopped by a signal, or it ended without an answer the pane reads
 (a pane and worker from different versions). What the worker wrote to stderr only picks
 the message and is never shown. Then open **Settings → Advanced → Runtime & diagnostics**.
