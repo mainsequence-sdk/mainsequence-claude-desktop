@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="900" height="760" viewBox="0 0 900 760" role="img" aria-labelledby="title desc">
+  <title id="title">Installing MainSequence from a Claude Desktop Code chat</title>
+  <desc id="desc">In a Code session of Claude Desktop you send the install message. Claude asks to run "$CLAUDE_CODE_EXECPATH" plugin install mainsequence --marketplace mainsequence-sdk/mainsequence-claude-desktop and you press Allow once. The installer adds the mainsequence-desktop marketplace and installs mainsequence@mainsequence-desktop. In a new Code session the MainSequence button sits in the session footer.</desc>
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .mono { white-space: pre; font-family: SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+    .text { font-size: 15px; fill: #ecebe6; }
+    .dim { font-size: 13px; fill: #9c9a92; }
+    .code { font-size: 13px; fill: #e6e4dc; }
+    .ok { font-size: 12.5px; fill: #8fc48f; }
+    .badge { font-size: 13px; font-weight: 700; fill: #1f1e1d; }
+  </style>
+
+  <!-- Window -->
+  <rect x="0.5" y="0.5" width="899" height="759" rx="12" fill="#1f1e1d" stroke="#3a3936"/>
+  <circle cx="22" cy="21" r="6" fill="#ff5f57"/><circle cx="42" cy="21" r="6" fill="#febc2e"/><circle cx="62" cy="21" r="6" fill="#28c840"/>
+  <text x="450" y="26" text-anchor="middle" class="sans dim">Install MainSequence</text>
+  <line x1="0.5" y1="42" x2="899.5" y2="42" stroke="#2c2b29"/>
+
+  <!-- 1. You send the message -->
+  <rect x="292" y="62" width="578" height="92" rx="14" fill="#30302e"/>
+  <text x="312" y="90" class="sans text">Install the MainSequence plugin: run</text>
+  <text x="312" y="114" class="mono code">"$CLAUDE_CODE_EXECPATH" plugin install mainsequence --marketplace</text>
+  <text x="312" y="136" class="mono code">mainsequence-sdk/mainsequence-claude-desktop</text>
+  <circle cx="268" cy="108" r="12" fill="#d97757"/><text x="268" y="113" text-anchor="middle" class="sans badge">1</text>
+
+  <!-- Claude answers -->
+  <g fill="#d97757">
+    <circle cx="38" cy="188" r="2.6"/><circle cx="46" cy="188" r="2.6"/><circle cx="54" cy="188" r="2.6"/>
+  </g>
+  <text x="68" y="193" class="sans text">I'll install it with the Claude engine running this session.</text>
+
+  <!-- 2. Claude asks; you allow once -->
+  <rect x="30" y="212" width="840" height="138" rx="12" fill="#262624" stroke="#3f3e3b"/>
+  <text x="48" y="238" class="sans" font-size="14" font-weight="600" fill="#ecebe6">Allow Claude to run this command?</text>
+  <rect x="48" y="250" width="804" height="52" rx="8" fill="#141413"/>
+  <text x="62" y="271" class="mono code">"$CLAUDE_CODE_EXECPATH" plugin install mainsequence \</text>
+  <text x="62" y="291" class="mono code">  --marketplace mainsequence-sdk/mainsequence-claude-desktop</text>
+  <rect x="650" y="314" width="88" height="26" rx="7" fill="none" stroke="#4a4945"/>
+  <text x="694" y="332" text-anchor="middle" class="sans" font-size="13" fill="#ecebe6">Deny</text>
+  <rect x="748" y="314" width="104" height="26" rx="7" fill="#ecebe6"/>
+  <text x="800" y="332" text-anchor="middle" class="sans" font-size="13" font-weight="600" fill="#1f1e1d">Allow once</text>
+  <circle cx="624" cy="327" r="12" fill="#d97757"/><text x="624" y="332" text-anchor="middle" class="sans badge">2</text>
+
+  <!-- 3. The command runs -->
+  <rect x="30" y="366" width="840" height="98" rx="12" fill="#262624" stroke="#3f3e3b"/>
+  <text x="48" y="391" class="mono" font-size="13" fill="#9c9a92">&gt;_</text>
+  <text x="74" y="391" class="sans" font-size="14" font-weight="600" fill="#ecebe6">Bash</text>
+  <text x="114" y="391" class="sans dim">Install the MainSequence plugin</text>
+  <text x="48" y="420" class="mono ok">✔ Successfully added marketplace: mainsequence-desktop (declared in user settings)</text>
+  <text x="48" y="444" class="mono ok">✔ Successfully installed plugin: mainsequence@mainsequence-desktop (scope: user)</text>
+  <circle cx="846" cy="386" r="12" fill="#d97757"/><text x="846" y="391" text-anchor="middle" class="sans badge">3</text>
+
+  <text x="30" y="496" class="sans text">MainSequence is installed. Start a new Code session and press</text>
+  <text x="30" y="520" class="sans text"><tspan font-weight="700">MainSequence</tspan> in the session footer to open it.</text>
+
+  <!-- 4. In a new Code session -->
+  <line x1="30" y1="548" x2="870" y2="548" stroke="#2c2b29"/>
+  <text x="30" y="574" class="sans dim">In a new Code session</text>
+
+  <rect x="30" y="588" width="840" height="56" rx="14" fill="#30302e" stroke="#403f3c"/>
+  <text x="52" y="623" class="sans" font-size="22" fill="#9c9a92">+</text>
+  <line x1="80" y1="604" x2="80" y2="628" stroke="#ecebe6" stroke-width="1.5"/>
+  <circle cx="842" cy="616" r="14" fill="#4a4945"/>
+  <path d="M842 623 V609 M836 615 L842 609 L848 615" stroke="#ecebe6" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- footer: folder, Local, branch, MainSequence, model -->
+  <g stroke="#9c9a92" stroke-width="1.3" fill="none" stroke-linejoin="round">
+    <path d="M40 668 h5 l2 2 h7 v8 h-14 z"/>
+    <rect x="165" y="668" width="12" height="8" rx="1"/><path d="M162 679 h18"/>
+    <circle cx="241" cy="667" r="2"/><circle cx="241" cy="680" r="2"/><circle cx="250" cy="671" r="2"/><path d="M241 669 v9 M250 673 q0 4 -8 6"/>
+  </g>
+  <text x="62" y="678" class="sans dim">my-project</text>
+  <text x="186" y="678" class="sans dim">Local</text>
+  <text x="260" y="678" class="sans dim">main</text>
+  <rect x="566" y="661" width="104" height="24" rx="6" fill="#30302e" stroke="#d97757" stroke-width="1.5"/>
+  <text x="618" y="678" text-anchor="middle" class="sans" font-size="13" fill="#ecebe6">MainSequence</text>
+  <circle cx="540" cy="673" r="12" fill="#d97757"/><text x="540" y="678" text-anchor="middle" class="sans badge">4</text>
+  <text x="870" y="678" text-anchor="end" class="sans dim">Opus 5.5</text>
+
+  <line x1="30" y1="706" x2="870" y2="706" stroke="#2c2b29"/>
+  <text x="30" y="732" class="sans" font-size="12" fill="#9c9a92">1 Send the message · 2 Allow once · 3 Claude installs the plugin · 4 Start a new Code session and press MainSequence</text>
+</svg>
