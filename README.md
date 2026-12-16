@@ -28,10 +28,15 @@ Install it from a chat. In a local Code session of Claude Desktop, send:
 Install the MainSequence plugin: run "$CLAUDE_CODE_EXECPATH" plugin install mainsequence --marketplace mainsequence-sdk/mainsequence-claude-desktop
 ```
 
+![Installing MainSequence from a Claude Desktop Code chat: send the message, press Allow once, then press MainSequence in a new Code session's footer](docs/images/install-from-chat.svg)
+
+1. Claude shows the command and asks to run it. Press **Allow once**.
+2. Claude adds the `mainsequence-desktop` marketplace from this repository (over SSH, or
+   HTTPS without a GitHub key) and installs MainSequence for your user.
+3. Start a new Code session and press **MainSequence** in the session footer.
+
 `CLAUDE_CODE_EXECPATH` is the Claude engine running that session, so you need no
-separate `claude` command and no terminal. Claude asks you to approve the command, adds
-the `mainsequence-desktop` marketplace from this repository (over SSH, or HTTPS without a
-GitHub key) and installs MainSequence for your user. Every Code session shares it.
+separate `claude` command and no terminal. Every Code session shares the plugin.
 
 Updating works the same way. Once the plugin is installed, the pane's **Update to …**
 button does it for you, or send:

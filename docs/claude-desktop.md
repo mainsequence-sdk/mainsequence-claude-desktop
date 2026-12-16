@@ -23,8 +23,11 @@ no separately installed `claude`. In a local Code session, send:
 Install the MainSequence plugin: run "$CLAUDE_CODE_EXECPATH" plugin install mainsequence --marketplace mainsequence-sdk/mainsequence-claude-desktop
 ```
 
-Claude asks you to approve the command, adds the marketplace if needed and installs
-MainSequence for your user. To update from a chat, send: Update the MainSequence plugin:
+![Installing MainSequence from a Claude Desktop Code chat](images/install-from-chat.svg)
+
+Claude asks you to approve the command (**Allow once**), adds the marketplace if needed
+and installs MainSequence for your user; a new Code session shows **MainSequence** in its
+footer. To update from a chat, send: Update the MainSequence plugin:
 run `"$CLAUDE_CODE_EXECPATH" plugin marketplace update mainsequence-desktop`, then
 `"$CLAUDE_CODE_EXECPATH" plugin update mainsequence@mainsequence-desktop`. The pane's
 **Update to …** button runs the same two commands.
