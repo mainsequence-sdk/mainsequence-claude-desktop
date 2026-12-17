@@ -26,6 +26,8 @@ jobs:
           - { platform: darwin-x64, runner: macos-26-intel }
           - { platform: linux-x64, runner: ubuntu-24.04 }
           - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - { platform: win32-x64, runner: windows-latest }
+          - { platform: win32-arm64, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +39,8 @@ jobs:
       - run: npm run build
       - run: node scripts/build-program.cjs
       - name: Check the program is this runner's
-        run: test -f "programs/mainsequence-claude-v$(node -p 'require("./package.json").version')-${{ matrix.platform }}.tar.xz"
+        shell: bash
+        run: test -f "programs/mainsequence-claude-v$(node -p 'require("./package.json").version')-${{ matrix.platform }}.$(node -p 'require("@dev-mainsequence/devtools/program/build.cjs").archivesFor("${{ matrix.platform }}")[0]')"
       - uses: actions/upload-artifact@v4
         with:
           name: program-${{ matrix.platform }}
@@ -70,7 +73,7 @@ jobs:
           pattern: program-*
           path: programs
           merge-multiple: true
-      # The plugin pins every program's SHA-256 in runtime/program.txt; a release without all four fails.
+      # The plugin pins every program's SHA-256 in runtime/program.txt; a release without all of them fails.
       - run: npm run release:check
         env:
           MAINSEQUENCE_REQUIRE_PROGRAMS: '1'

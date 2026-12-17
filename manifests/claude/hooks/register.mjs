@@ -1,5 +1,5 @@
 import { VIEWS, PANE, initialState, meetsVersion, clean, record, rows, request, actionOptions, fail, publicValue, mcpDisplayName, setupKey, agentHandle, deployTarget,
-  basename, SHARED_SETTINGS, SEARCH_FIELDS, viewSnapshot, activityEntry, publishedOperation, remoteOperations, allOperations, ACTIVITY_KEEP_MS, loginNotice, LOGIN_WARN_MS, signInWaiting, workerFailure, LAUNCHER, chosenNode, runtimeProblem } from './model.mjs';
+  basename, SHARED_SETTINGS, SEARCH_FIELDS, viewSnapshot, activityEntry, publishedOperation, remoteOperations, allOperations, ACTIVITY_KEEP_MS, loginNotice, LOGIN_WARN_MS, signInWaiting, workerFailure, LAUNCHER, WINDOWS_LAUNCHER, runtimeChoice, chosenNode, runtimeProblem } from './model.mjs';
 import { renderPane, renderRecovery, renderLoginBand } from './view.mjs';
 import { EMBLEM } from './branding.mjs';
 import { workspaceBinding } from './workspace.mjs';
@@ -1221,10 +1221,31 @@ export async function ensureRuntime($, state) {
   await state.runtimePromise;
 }
 
+/** Native Windows, where there is no /bin/sh: the engine says which system it runs on (`wsl` is Linux). */
+async function onWindows($, state) {
+  if (!state.platform) { try { state.platform = (await $.session.info())?.platform || 'unknown'; } catch { state.platform = 'unknown'; } }
+  return state.platform === 'windows';
+}
+
+/** A file of the plugin, with the separators of the system the session runs on. */
+function pluginFile($, file, windows) {
+  return windows ? `${$.plugin.root.replace(/[\\/]+$/, '')}\\${file.replace(/\//g, '\\')}` : `${$.plugin.root}/${file}`;
+}
+
+/** Windows PowerShell by its full path, so nothing on PATH stands in for it. */
+async function windowsPowerShell($) {
+  const root = (await $.env.get('SystemRoot') || await $.env.get('SYSTEMROOT') || 'C:\\Windows').replace(/[\\/]+$/, '');
+  return `${root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+}
+
 async function prepareRuntime($, state) {
   let found = '', stderr = '', exit, timer;
   try {
-    const child = $.process.spawn({ argv: ['/bin/sh', `${$.plugin.root}/${LAUNCHER}`, '--prepare', `${$.plugin.root}/dist/claudeRunner.js`], cwd: $.plugin.root, input: '' });
+    const windows = await onWindows($, state), runner = pluginFile($, 'dist/claudeRunner.js', windows);
+    const argv = windows
+      ? [await windowsPowerShell($), '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', pluginFile($, WINDOWS_LAUNCHER, true), '--prepare', runner]
+      : ['/bin/sh', pluginFile($, LAUNCHER, false), '--prepare', runner];
+    const child = $.process.spawn({ argv, cwd: $.plugin.root, input: '' });
     timer = $.clock.after(900_000, () => child.return({ code: null, signal: 'SIGTERM' }));
     for await (const chunk of child) {
       if (chunk.stream === 'stdout') { if (found.length < 4096) found += chunk.text; continue; }
@@ -1235,8 +1256,8 @@ async function prepareRuntime($, state) {
     exit = await child.result;
   } catch { /* reported as a problem below */ } finally { timer?.cancel(); }
   // "node <path>" or "program <path>": what every worker of this session runs on.
-  const [, kind, where] = /^(node|program) (\/[^\r\n]*)\n?$/.exec(found) || [];
-  if (exit?.code === 0 && kind) state.runtimeChoice = { kind, path: where };
+  const choice = exit?.code === 0 ? runtimeChoice(found) : null;
+  if (choice) state.runtimeChoice = choice;
   else state.runtimeProblem = runtimeProblem(stderr);
   state.runtimeNotice = ''; update($);
 }
@@ -1248,7 +1269,7 @@ export async function runWorker($, state, envelope, operation, onProgress) {
   await ensureRuntime($, state);
   const chosen = chosenNode(state.fields);
   if (!chosen && state.runtimeProblem) return fail(envelope.request.request.action, state.runtimeProblem, 'RUNTIME_UNAVAILABLE');
-  const runner = `${$.plugin.root}/dist/claudeRunner.js`;
+  const windows = await onWindows($, state), runner = pluginFile($, 'dist/claudeRunner.js', windows);
   let child;
   let timer;
   let pending = '';
@@ -1263,7 +1284,11 @@ export async function runWorker($, state, envelope, operation, onProgress) {
   const cwd = await syncCwd($, state);
   try {
     // Through the launcher, which also names the plugin's folder to a program; a chosen Node.js runs the worker as is.
-    child = $.process.spawn({ argv: chosen ? [chosen, runner] : ['/bin/sh', `${$.plugin.root}/${LAUNCHER}`, runner], cwd, input });
+    // On Windows the worker starts on what the launcher chose: a program runs the entry point it is given by name.
+    const ready = windows && !chosen ? state.runtimeChoice : null;
+    child = $.process.spawn(chosen ? { argv: [chosen, runner], cwd, input }
+      : ready ? { argv: ready.kind === 'program' ? [ready.path, 'claudeRunner'] : [ready.path, runner], cwd, input, env: { MAINSEQUENCE_PLUGIN_ROOT: $.plugin.root } }
+        : { argv: ['/bin/sh', pluginFile($, LAUNCHER, false), runner], cwd, input });
     operation.cancel = () => { operation.cancelled = true; return child.return({ code: null, signal: 'SIGTERM' }); };
     timer = $.clock.after(1_800_000, () => { timedOut = true; return child.return({ code: null, signal: 'SIGTERM' }); });
     for await (const chunk of child) {

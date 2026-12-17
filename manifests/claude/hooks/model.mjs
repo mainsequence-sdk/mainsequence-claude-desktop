@@ -166,6 +166,13 @@ const NODE_SETTING = 'Settings → Advanced → Runtime & diagnostics → Execut
 /** Devtools' launcher, copied into the plugin: it runs the worker on a Node.js 22+ on the machine, or else on
  * this version's MainSequence program, downloaded once and checked against the hash pinned in runtime/program.txt. */
 export const LAUNCHER = 'runtime/mainsequence-run.sh';
+/** Its Windows counterpart: Windows has no /bin/sh, so this gets MainSequence ready and prints the Node.js or program to run. */
+export const WINDOWS_LAUNCHER = 'runtime/mainsequence-run.ps1';
+/** "node <path>" or "program <path>", the launcher's one line on stdout: an absolute path, on Windows with a drive or a share. */
+export function runtimeChoice(stdout) {
+  const [, kind, where] = /^(node|program) ((?:\/|[A-Za-z]:\\|\\\\)[^\r\n]*)\r?\n?$/.exec(String(stdout || '')) || [];
+  return kind ? { kind, path: where } : null;
+}
 /** The Node executable the person chose. Empty, or the old default "node", means MainSequence chooses. */
 export const chosenNode = fields => { const value = String(fields?.nodePath || '').trim(); return value === 'node' ? '' : value; };
 /** Why the launcher could not get MainSequence ready. Its stderr only selects the message and is never shown. */

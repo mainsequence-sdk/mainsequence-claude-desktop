@@ -46,9 +46,11 @@ export async function main(): Promise<void> {
     // Reveal is a native OS operation. Changing the Code session's root is a separate host capability.
     host.openFolder = async root => {
       if (!path.isAbsolute(root) || !(await fs.stat(root)).isDirectory()) throw new ToolingError('INVALID_REQUEST', 'Select an existing repository folder.');
-      const executable = process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open';
+      const windows = process.platform === 'win32';
+      const executable = process.platform === 'darwin' ? '/usr/bin/open' : windows ? path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe') : 'xdg-open';
       const result = await host.runProcess({ executable, args: [root], cwd: root, signal: controller.signal, timeoutMs: 15_000 });
-      if (result.exitCode !== 0) throw new ToolingError('PROCESS_FAILED', 'The system folder viewer could not open.');
+      // Explorer exits 1 even when it opened the folder.
+      if (result.exitCode !== 0 && !(windows && result.exitCode === 1)) throw new ToolingError('PROCESS_FAILED', 'The system folder viewer could not open.');
     };
     const signal = controller.signal, clientId = CLAUDE_CLIENT_ID;
     const tooling = createDevTools({ host, signal, clientId, allowMcpSkills: true });

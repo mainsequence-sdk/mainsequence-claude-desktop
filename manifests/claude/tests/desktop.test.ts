@@ -633,3 +633,40 @@ test('a browser with Local Network turned off is named in the pane and the band,
   await pane.press({key:'sign-in-cancel'}); await clock.settle();
   await pane.unmount();
 });
+
+test('on Windows the launcher runs once in Windows PowerShell, and workers start on the program it chose', async ($, on) => {
+  const clock = mock.clock(on, {now:1000}); mock.store(on); mock.env(on, {USERPROFILE:'C:\\fixture\\user', SystemRoot:'C:\\Windows'});
+  on('session.cwd', () => ({value:'C:\\fixture\\project'}));
+  on('session.id', () => ({value:'windows-session'}));
+  on('session.version', () => ({value:{version:'2.1.299'}}));
+  on('session.info', () => ({value:{platform:'windows'}}));
+  on('session.start', ($, e) => ({cwd:e.cwd}));
+  on('command.register', () => ({value:{command:'ms'}}));
+  on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
+  const program = 'C:\\fixture\\user\\AppData\\Roaming\\MainSequenceCLI\\programs\\mainsequence-claude-v1.0.0-win32-x64\\mainsequence-claude.exe';
+  const spawns = [];
+  on('process.spawn', async function* ($, e) {
+    spawns.push({argv:e.argv, env:e.env});
+    // Windows PowerShell ends its line with CRLF.
+    if (e.argv.includes('--prepare')) { yield {stream:'stdout',text:`program ${program}\r\n`}; return {value:{code:0,signal:null}}; }
+    const envelope = JSON.parse(e.input), q = envelope.request.request;
+    const data = q.action === 'mcp-environments' ? [{uid:'env',name:'Production'}] : ['mcp-list','mcp-discover'].includes(q.action) ? [] : {};
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Ready',data}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'C:\\fixture\\project',surface:'desktop',isInteractive:true});
+  const ui = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
+  await clock.settle(); await ui.press({key:'tab-Tools'}); await clock.settle();
+  const prepares = spawns.filter(spawn => spawn.argv.includes('--prepare'));
+  expect(prepares).toHaveLength(1);
+  expect(prepares[0].argv.slice(0, 7)).toEqual(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File']);
+  expect(prepares[0].argv[7].endsWith('\\runtime\\mainsequence-run.ps1')).toBe(true);
+  expect(prepares[0].argv[9].endsWith('\\dist\\claudeRunner.js')).toBe(true);
+  const workers = spawns.filter(spawn => !spawn.argv.includes('--prepare'));
+  expect(workers.length > 0).toBe(true);
+  for (const worker of workers) {
+    expect(worker.argv).toEqual([program, 'claudeRunner']);
+    expect(typeof worker.env?.MAINSEQUENCE_PLUGIN_ROOT).toBe('string');
+  }
+  await ui.unmount();
+});

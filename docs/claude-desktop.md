@@ -71,18 +71,21 @@ Git/SSH, uv for Python, npm for frontend repositories and Docker/buildx for buil
 required only for the corresponding operations. They are not installed silently.
 ### What the worker runs on
 
-Nobody has to install Node.js. Every worker starts through the plugin's launcher
-(`runtime/mainsequence-run.sh`, from devtools):
+Nobody has to install Node.js. Every worker starts through the plugin's launcher, from
+devtools (`runtime/mainsequence-run.sh`; on Windows `runtime/mainsequence-run.ps1` gets it
+ready and the worker then starts on what it chose):
 
 1. A Node.js 22 or newer already on the machine (`PATH`, Homebrew, `/usr/local`, Volta,
-   nvm, fnm, asdf, mise or n) runs the worker, and nothing is downloaded.
+   nvm, fnm, asdf, mise or n; on Windows `PATH`, Program Files, nvm-windows, Volta, fnm or
+   Scoop) runs the worker, and nothing is downloaded.
 2. Otherwise the worker runs in **MainSequence's program** for this plugin version: the
    worker and Node.js in one executable. Each release builds it for macOS (Apple silicon
-   and Intel) and Linux (x64 and arm64) and attaches it to its GitHub release; the plugin
+   and Intel), Linux (x64 and arm64) and Windows (x64 and arm64) and attaches it to its GitHub release; the plugin
    pins each one's SHA-256 in `runtime/program.txt`. The launcher downloads the one for the
    machine once per version (about 30 MB) and keeps it only if the hash matches and it
-   runs, in `~/Library/Application Support/MainSequenceCLI/programs` on macOS or
-   `~/.config/mainsequence/programs` on Linux. A version unused for two weeks is removed.
+   runs, in `~/Library/Application Support/MainSequenceCLI/programs` on macOS,
+   `~/.config/mainsequence/programs` on Linux or `%APPDATA%\MainSequenceCLI\programs` on
+   Windows. A version unused for two weeks is removed.
 
 The pane gets this ready once per session, before the first worker. While the program
 downloads, the header says so; if it cannot, the header names why with **Try again**, and
