@@ -80,7 +80,7 @@ Nobody has to install Node.js. Every worker starts through the plugin's launcher
    worker and Node.js in one executable. Each release builds it for macOS (Apple silicon
    and Intel) and Linux (x64 and arm64) and attaches it to its GitHub release; the plugin
    pins each one's SHA-256 in `runtime/program.txt`. The launcher downloads the one for the
-   machine once per version (about 25 MB) and keeps it only if the hash matches and it
+   machine once per version (about 30 MB) and keeps it only if the hash matches and it
    runs, in `~/Library/Application Support/MainSequenceCLI/programs` on macOS or
    `~/.config/mainsequence/programs` on Linux. A version unused for two weeks is removed.
 

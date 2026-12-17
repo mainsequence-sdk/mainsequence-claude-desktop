@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
-const { currentPlatform, PLATFORMS, ARCHIVES, programManifest, NODE_VERSION } = require('@dev-mainsequence/devtools/program/build.cjs');
+const { currentPlatform, PLATFORMS, ARCHIVES, programManifest, nodeVersion: programNode } = require('@dev-mainsequence/devtools/program/build.cjs');
 const pkg = require('../package.json');
 const root = path.resolve(__dirname, '..'), name = 'mainsequence-claude', platform = currentPlatform();
 (async () => {
@@ -34,7 +34,7 @@ const root = path.resolve(__dirname, '..'), name = 'mainsequence-claude', platfo
     const result = JSON.parse(stdout.trim().split('\n').pop()).result;
     if (code !== 0 || result.status !== 'success') throw new Error(`The program did not answer: ${stderr}${stdout}`);
     const { version, nodeVersion, pluginRoot, bundleHealth } = result.data;
-    if (version !== pkg.version || pluginRoot !== plugin || !bundleHealth.compiledEntry || nodeVersion !== NODE_VERSION) throw new Error(`Unexpected diagnostics: ${JSON.stringify(result.data)}`);
+    if (version !== pkg.version || pluginRoot !== plugin || !bundleHealth.compiledEntry || nodeVersion !== programNode(platform)) throw new Error(`Unexpected diagnostics: ${JSON.stringify(result.data)}`);
     console.log(`${name} ${version} for ${platform} ran the worker on Node.js ${nodeVersion} inside the program, with no Node.js on PATH.`);
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
 })().catch(error => { console.error(error.message); process.exit(1); });
