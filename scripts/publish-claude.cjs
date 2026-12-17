@@ -23,8 +23,8 @@ if (lock.version !== pkg.dependencies['@dev-mainsequence/devtools'] || !lock.int
   lock.resolved !== `https://registry.npmjs.org/@dev-mainsequence/devtools/-/devtools-${lock.version}.tgz`) throw new Error('Release must pin a registry devtools package with integrity.');
 const tag = `v${pkg.version}`, filename = `mainsequence-claude-desktop-${pkg.version}.zip`;
 // Every platform's program, pinned in the plugin's runtime/program.txt, is downloaded from this release.
-const { PLATFORMS, ARCHIVES } = require('@dev-mainsequence/devtools/program/build.cjs');
-const programs = PLATFORMS.flatMap(platform => ARCHIVES.map(ext => `mainsequence-claude-v${pkg.version}-${platform}.${ext}`));
+const { PLATFORMS, archivesFor } = require('@dev-mainsequence/devtools/program/build.cjs');
+const programs = PLATFORMS.flatMap(platform => archivesFor(platform).map(ext => `mainsequence-claude-v${pkg.version}-${platform}.${ext}`));
 for (const name of programs) if (!fs.existsSync(path.join(root, 'programs', name))) throw new Error(`A release publishes every platform's program; ${name} is missing.`);
 // The plugin being published pins exactly these files.
 const pinned = fs.readFileSync(path.join(root, 'claude', 'runtime', 'program.txt'), 'utf8');

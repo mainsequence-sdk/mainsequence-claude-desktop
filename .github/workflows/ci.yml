@@ -20,3 +20,23 @@ jobs:
       - run: node scripts/build-program.cjs
       - name: The program runs the worker through the launcher with no Node.js
         run: node scripts/check-program.cjs
+  # Windows: the program a release builds there, run as the pane runs it on Windows
+  # (mainsequence-run.ps1 gets it ready, then the worker starts on it).
+  windows:
+    name: Windows (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node scripts/build-program.cjs
+      - run: node scripts/check-program.cjs
+        timeout-minutes: 10
