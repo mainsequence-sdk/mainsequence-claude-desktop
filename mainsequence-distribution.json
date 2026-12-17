@@ -1,7 +1,7 @@
 {
   "host": "claude-desktop-code",
-  "version": "0.4.44",
-  "devtools": "0.3.28",
-  "archiveSha256": "6486ebb9256e06adc0bb8250fab39d6090b95b1bb3b5f8f25f040aa583e187fa",
-  "sourceRevision": "f23c4a4c8a7801a4d826e2255c58137b44eec824"
+  "version": "0.4.45",
+  "devtools": "0.3.29",
+  "archiveSha256": "d47b3d3cf4e854dd55bec1ee6abb15f3dee1ca1b576b031ebeabfdf964ec7c97",
+  "sourceRevision": "3bd4f245082756baff7047d6b6210303db78cb63"
 }
