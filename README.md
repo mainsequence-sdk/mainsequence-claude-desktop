@@ -20,7 +20,7 @@ guard requires the bundled Code engine 2.1.286 or newer) and a MainSequence acco
 You don't need to install Node.js. Each release comes with a MainSequence program for
 macOS (Apple silicon and Intel) and Linux (x64 and arm64): the plugin's worker and Node.js
 in one executable. A machine without Node.js 22 or newer downloads its program once per
-version (about 25 MB, checked against the SHA-256 pinned in the plugin); a machine with
+version (about 30 MB, checked against the SHA-256 pinned in the plugin); a machine with
 Node.js 22 or newer runs the plugin on it and downloads nothing. Repository setup needs Git and SSH; Python repositories need `uv`,
 Vite + React repositories need npm; local image builds need Docker with buildx. None of
 these are installed silently. The plugin runs on macOS and Linux. On Windows the shared
