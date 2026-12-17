@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const { currentPlatform, PLATFORMS, archivesFor, programManifest, nodeVersion: programNode } = require('@dev-mainsequence/devtools/program/build.cjs');
 const pkg = require('../package.json');
 const root = path.resolve(__dirname, '..'), name = 'mainsequence-claude', platform = currentPlatform();
@@ -26,7 +26,7 @@ const root = path.resolve(__dirname, '..'), name = 'mainsequence-claude', platfo
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     fs.writeFileSync(path.join(plugin, 'runtime/program.txt'), programManifest({ name, version: pkg.version, url: `http://127.0.0.1:${server.address().port}`, dir: release }));
     const envelope = JSON.stringify({ protocolVersion: 1, id: 'check', request: { scope: 'projects', request: { action: 'runtime-diagnostics' } } });
-    const child = process.platform === 'win32' ? windowsWorker(plugin, home, work)
+    const child = process.platform === 'win32' ? await windowsWorker(plugin, home, work)
       : spawn('/bin/sh', [path.join(plugin, 'runtime/mainsequence-run.sh'), path.join(plugin, 'dist/claudeRunner.js')],
         { cwd: work, env: { PATH: '/usr/bin:/bin', HOME: home, MAINSEQUENCE_NODE: 'program' } });
     let stdout = '', stderr = '';
@@ -45,15 +45,23 @@ const root = path.resolve(__dirname, '..'), name = 'mainsequence-claude', platfo
   }
 })().catch(error => { console.error(error.message); process.exit(1); });
 
-/** The pane on Windows: Windows PowerShell runs mainsequence-run.ps1 --prepare, and the worker starts on the program it names. */
-function windowsWorker(plugin, home, work) {
+/** The pane on Windows: Windows PowerShell runs mainsequence-run.ps1 --prepare, and the worker starts on the program it names.
+ * Asynchronously: the release is served from this process, which must keep answering while PowerShell downloads. */
+async function windowsWorker(plugin, home, work) {
   const system = process.env.SystemRoot, local = path.join(home, 'AppData', 'Local');
   const env = { SystemRoot: system, PATH: path.join(system, 'System32'), USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: local,
     TEMP: path.join(local, 'Temp'), TMP: path.join(local, 'Temp'), PROCESSOR_ARCHITECTURE: process.env.PROCESSOR_ARCHITECTURE, MAINSEQUENCE_NODE: 'program' };
   for (const folder of [env.APPDATA, env.TEMP]) fs.mkdirSync(folder, { recursive: true });
-  const prepared = spawnSync(path.join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-    ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(plugin, 'runtime', 'mainsequence-run.ps1'), '--prepare', path.join(plugin, 'dist', 'claudeRunner.js')],
-    { env, encoding: 'utf8', input: '' });
+  const prepared = await new Promise((resolve, reject) => {
+    const powershell = spawn(path.join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(plugin, 'runtime', 'mainsequence-run.ps1'), '--prepare', path.join(plugin, 'dist', 'claudeRunner.js')],
+      { env });
+    let stdout = '', stderr = '';
+    powershell.stdout.on('data', chunk => { stdout += chunk; }); powershell.stderr.on('data', chunk => { stderr += chunk; });
+    powershell.once('error', reject);
+    powershell.once('close', status => resolve({ status, stdout, stderr }));
+    powershell.stdin.end();
+  });
   const [, kind, program] = /^(node|program) ([^\r\n]+)\r?\n?$/.exec(prepared.stdout || '') || [];
   if (prepared.status !== 0 || kind !== 'program') throw new Error(`The launcher did not get the program ready: ${prepared.stderr}${prepared.stdout}`);
   return spawn(program, ['claudeRunner'], { cwd: work, env: { ...env, MAINSEQUENCE_PLUGIN_ROOT: plugin } });
