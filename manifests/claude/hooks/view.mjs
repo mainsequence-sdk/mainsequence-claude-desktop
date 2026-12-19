@@ -4,6 +4,7 @@ import { renderAgents } from './agentView.mjs';
 import { renderProjects } from './projectView.mjs';
 import { renderDeployCard, renderDeployments, renderHomeDeployLine } from './deploymentView.mjs';
 import { renderReleases } from './releaseView.mjs';
+import { renderTutorial } from './onboardingView.mjs';
 import { EMBLEM } from './branding.mjs';
 import { PLUGIN_VERSION } from './release.mjs';
 
@@ -191,6 +192,7 @@ export function renderPane(ui, state, actions, options = {}) {
         step.key === 'environment' && (environments.length ? null : button('step-environments', environmentsFailed ? 'Try again' : 'Load environments', actions.refreshEnvironments, { primary: true })),
         step.key === 'folder' && button('step-folder', 'Choose folder', project('pick-folder', { destination: 'baseDir' }), { primary: true }),
       ]))) : null,
+      signedIn && renderTutorial(p, state, actions, String(session.username || '')),
       card('This session', [
         row('home-session', [title(basename(state.cwd) || 'Current folder'), caption(state.cwd)], [
           button('home-open-code', 'Open in Code', () => actions.openCode({ root: state.cwd }), { plain: true })]),

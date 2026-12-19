@@ -104,6 +104,22 @@ is the one part of the pane that differs between Code sessions. **Recent** shows
 the last three operations of every session. Nothing is spawned on startup beyond the existing
 preference and session reads.
 
+Once you are signed in, a **Tutorial** card shows your onboarding checklist, the same list
+as Command Center's Tutorial, read through devtools' `onboarding` action as the signed-in
+account. Steps keep the platform's order under **You** and **Organization**, each with its
+status (Done, In progress and Failed in the host's colours) and the done count. A step done
+in Command Center shows **↗ In Command Center** above it and, when the Command Center URL
+is set in Settings, **Open in Command Center**; the pane does not guide it. Every step has
+**Mark as done**, **Turn off**, **Turn on** or **Redo**, sent with `onboarding-step`; the
+answer is the whole checklist and replaces the card. The card is read when Home is shown,
+when the pane opens on Home, after a sign-in and on **Check again**, never on a timer, and
+folds once every step is done or turned off. It is hidden when the checklist cannot be
+read, for example for a person without an Organization.
+
+The model tool `ms_onboarding` is registered when the session starts. It reads the same
+checklist, with a summary of what is done and which step is next, and changes nothing:
+only the person changes a step, in the pane. It is denied while signed out.
+
 ## One MainSequence across sessions
 
 MainSequence is one pane across all of your local Code sessions. Switching to a session
@@ -489,6 +505,7 @@ conversation through Claude, task polling, local continuity and uncertain reques
 | Dependency install and sync | Python installation uses `uv sync`; frontend installation uses `npm ci`. Dependency-only synchronization uses the project-local SDK. Mutating operations use repository locks and cancellation. |
 | SDK status and supported updates | Existing SDK contracts; no invented Python update support. |
 | SDK skills and instructions | Python instruction updates, frontend skill installation with a preview, and shared skills synchronization with MCP skills enabled for this host. User instructions remain governed by the SDK's merge behavior. |
+| Onboarding checklist | The Tutorial card on Home and the read-only `ms_onboarding` tool: devtools' `onboarding`, `onboarding-step` and `onboarding-link` as the signed-in account; no environment needed. |
 | MainSequence Projects | Environment-scoped project search, pagination and member branches; exact repository/branch links; repeatable local project setup and native Claude folder link. |
 | Open folder | Reveals the selected directory in the OS folder viewer. Selecting an action target does not silently change the Code session's working directory. |
 | Signed terminal | Represented in the UI and capability model. The current adapter has no supported native terminal-opening callback; it reports unavailable. |

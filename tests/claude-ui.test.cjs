@@ -103,7 +103,7 @@ test('a setup finishing after an environment change never opens the old workspac
 
 function fixture(options = {}) {
   const stores = options.stores || new Map();
-  // `tools` lists the MCP and agent tools; the fixed deployment status tool is recorded in `registered`.
+  // `tools` lists the MCP and agent tools; the fixed deployment, release and onboarding tools are recorded in `registered`.
   const hooks = [], calls = [], tools = [], registered = [], timers = [], env = new Map(Object.entries({HOME:'/fixture/home',...(options.env || {})}));
   // A host older than the Progress element hands out no Progress (`withoutProgress`).
   const elements = Object.fromEntries(['Box', 'Text', 'Button', 'Input', 'Select', 'Code', 'Markdown', 'Svg', 'Link', ...(options.withoutProgress ? [] : ['Progress'])].map(type => [type, props => {
@@ -132,7 +132,7 @@ function fixture(options = {}) {
     command: { register: async spec => { calls.push({ command: spec }); }, run: async spec => { calls.push({runCommand:spec}); return options.commandResult ? options.commandResult(spec) : {text:`Added ${spec.args} as a working directory for this session`}; } },
     ui: { resolve: () => elements, invalidate: () => {}, open: async spec => { calls.push({ pane: spec }); },
       toast: value => { calls.push({ toast: value }); }, notify: async (text, spec) => { calls.push({ notify: text, title: spec?.title }); return { isSent: false, reason: 'no-surface' }; }, ask: async () => options.ask || 'Run tool', status: value => { calls.push({ status: value }); } },
-    tool: { register: async spec => { registered.push(spec); if (!['ms_deployment_status', 'ms_releases'].includes(spec.name)) tools.push(spec); return { tool: `mcp__mainsequence__${spec.name}` }; } },
+    tool: { register: async spec => { registered.push(spec); if (!['ms_deployment_status', 'ms_releases', 'ms_onboarding'].includes(spec.name)) tools.push(spec); return { tool: `mcp__mainsequence__${spec.name}` }; } },
     clock: { now: async () => now, after: (ms, callback) => { const timer = { ms, callback, once: true, cancel() { timer.cancelled = true; } }; timers.push(timer); return timer; }, every: (ms, callback) => { const timer = { ms, callback, cancel() { timer.cancelled = true; } }; timers.push(timer); return timer; } },
     env: { get: async key => env.get(key), set: async (key, value) => { value === undefined ? env.delete(key) : env.set(key, value); } },
     fs: { read: async () => JSON.stringify({ claudeAiOauth: { accessToken: 'secret-new-token', expiresAt: 1000000 } }) },
@@ -647,7 +647,8 @@ test('startup reads existing MainSequence session without saving or rotating cre
   assert.equal(f.find(tree,'field-backend').props.value,'https://saved.example');
   assert.equal(f.find(tree,'field-baseDir').props.value,'/existing/repos');
   assert.equal(f.calls.some(c=>c.store),false);
-  assert.deepEqual(f.calls.filter(c=>c.request).map(c=>c.request.request.action),['plugin-version','workspace-preferences','auth-status']);
+  // Home, drawn once, reads the onboarding checklist once.
+  assert.deepEqual(f.calls.filter(c=>c.request).map(c=>c.request.request.action),['plugin-version','workspace-preferences','auth-status','onboarding']);
   assert.equal(f.calls.find(c=>c.request?.request.action==='auth-status').request.request.check,false);
 });
 
@@ -2632,4 +2633,83 @@ test('ms_releases reads the deployment history, says what deploys and waits for 
   const none = releaseFixture({ noEnvironment: true }); register(none.on); await none.start();
   assert.equal(none.registered.some(t => t.name === 'ms_releases'), false);
   assert.match((await none.emit('tool.call', { tool: 'mcp__mainsequence__ms_releases', tool_use_id: 'r9', action: 'history' })).deny, /Choose a MainSequence organization environment/);
+});
+
+// The onboarding checklist as devtools reads it from the platform: its own words, labels and actions per step.
+const onboardingBody = cloud => ({ steps: [
+  { key: 'connect_code_assistant', scope: 'user', place: 'command_center', status: 'done', turned_off: false, completed_at: '2026-01-02T03:04:05Z', completed_how: 'recorded' },
+  { key: 'connect_cloud', scope: 'organization', place: 'command_center', status: cloud, turned_off: false, completed_at: null, completed_how: null }] });
+const onboardingRead = (action, cloud) => { const checklist = devtools.parseOnboardingChecklist(onboardingBody(cloud)); return { ...success(action, checklist), summary: devtools.onboardingSummary(checklist) }; };
+function onboardingFixture({ saved, onboarding = () => onboardingRead('onboarding', 'todo') } = {}) {
+  return fixture({ saved, respond: domain => {
+    const action = domain.request.action;
+    if (action === 'auth-status') return success(action, { authenticated: true, username: 'fixture-user', backend: 'https://api.example.test' });
+    if (action === 'onboarding') return onboarding(domain.request);
+    if (action === 'onboarding-step') return onboardingRead(action, domain.request.stepAction === 'mark_done' ? 'done' : 'todo');
+    if (action === 'onboarding-link') return success(action, { url: 'https://cc.example/app' });
+    return success(action, {});
+  } });
+}
+const sent = (f, action) => f.calls.filter(call => call.request?.request.action === action).map(call => call.request.request);
+
+test('Home shows the onboarding checklist with where each step is done, and the person changes a step there', async () => {
+  const { register } = await load(); const f = onboardingFixture({ saved: { commandCenterUrl: 'https://cc.example' } }); register(f.on);
+  await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
+  await f.pane(); await flush();
+  const text = JSON.stringify(await f.pane());
+  assert.match(text, /Tutorial.*1 of 2 done/s);
+  assert.match(text, /"You".*1\. Connect your code assistant.*"Done".*"Organization".*↗ In Command Center.*2\. Connect your organization's cloud.*"To do"/s);
+  // The checklist is read as the signed-in account; it needs no environment.
+  assert.deepEqual(sent(f, 'onboarding'), [{ action: 'onboarding', backend: 'https://api.main-sequence.app', expectedAccount: 'fixture-user' }]);
+  assert.equal(f.find(await f.pane(), 'tutorial-connect_code_assistant-open'), undefined, 'a done step has nothing to open');
+  assert.ok(f.find(await f.pane(), 'tutorial-connect_code_assistant-redo'));
+  assert.equal(f.find(await f.pane(), 'tutorial-connect_cloud-open').props.variant, 'primary', 'the next step leads');
+  await f.press('tutorial-connect_cloud-open');
+  assert.deepEqual(sent(f, 'onboarding-link'), [{ action: 'onboarding-link', commandCenterUrl: 'https://cc.example' }]);
+  assert.ok(f.calls.some(call => call.toast === 'onboarding-link completed.'));
+  await f.press('tutorial-connect_cloud-mark_done');
+  assert.deepEqual(sent(f, 'onboarding-step'), [{ action: 'onboarding-step', backend: 'https://api.main-sequence.app', expectedAccount: 'fixture-user', stepKey: 'connect_cloud', stepAction: 'mark_done' }]);
+  // The answer is the checklist: every step is settled, so the card folds and keeps a way back in.
+  let tree = await f.pane();
+  assert.match(JSON.stringify(tree), /2 of 2 done.*Every step is done or turned off/s);
+  assert.equal(f.find(tree, 'tutorial-step-connect_cloud'), undefined);
+  await f.press('toggle-tutorial'); tree = await f.pane();
+  assert.ok(f.find(tree, 'tutorial-connect_cloud-redo')); assert.equal(f.find(tree, 'tutorial-connect_cloud-open'), undefined);
+  // Nothing in Activity: the checklist is not an operation.
+  await f.press('tab-Activity'); assert.doesNotMatch(JSON.stringify(await f.pane()), /onboarding/i);
+  // Back on Home it is read again, and only then: no timer re-reads it.
+  const reads = sent(f, 'onboarding').length; await f.press('tab-Home'); await flush();
+  assert.equal(sent(f, 'onboarding').length, reads + 1);
+  await f.press('tutorial-refresh'); assert.equal(sent(f, 'onboarding').length, reads + 2);
+});
+
+test('the checklist offers no Command Center link without its URL and hides when it cannot be read', async () => {
+  const { register } = await load(); const f = onboardingFixture(); register(f.on);
+  await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
+  await f.pane(); await flush();
+  const tree = await f.pane();
+  assert.ok(f.find(tree, 'tutorial-step-connect_cloud')); assert.equal(f.find(tree, 'tutorial-connect_cloud-open'), undefined);
+  assert.equal(f.find(tree, 'tutorial-connect_cloud-mark_done').props.variant, 'primary');
+  const g = onboardingFixture({ onboarding: () => ({ schemaVersion: 1, action: 'onboarding', status: 'failure', summary: 'Onboarding requires a user organization.', error: { code: 'FORBIDDEN', message: 'Onboarding requires a user organization.' } }) });
+  register(g.on); await g.emit('session.start', { surface: 'desktop' }); for (const timer of g.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
+  await g.pane(); await flush();
+  assert.equal(sent(g, 'onboarding').length, 1); assert.doesNotMatch(JSON.stringify(await g.pane()), /Tutorial/);
+});
+
+test('ms_onboarding gives the model the checklist to read and nothing to change', async () => {
+  const { register } = await load(); const f = onboardingFixture(); register(f.on);
+  await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
+  const spec = f.registered.find(tool => tool.name === 'ms_onboarding');
+  assert.ok(spec); assert.match(spec.description, /read-only/); assert.match(spec.description, /never offer to do it for them/);
+  assert.deepEqual(spec.inputSchema, { type: 'object', properties: {}, additionalProperties: false });
+  const answer = await f.emit('tool.call', { tool: 'mcp__mainsequence__ms_onboarding', tool_use_id: 'o1' });
+  assert.equal(answer.isError, undefined);
+  const body = JSON.parse(answer.result[0].text);
+  assert.match(body.summary, /1 of 2 onboarding steps done\. Next: step 2, Connect your organization's cloud, done in Command Center\./);
+  assert.deepEqual(body.data.steps.map(step => [step.key, step.placeLabel]), [['connect_code_assistant', 'In Command Center'], ['connect_cloud', 'In Command Center']]);
+  assert.equal(sent(f, 'onboarding-step').length, 0);
+  const signedOut = fixture({ respond: domain => success(domain.request.action, domain.request.action === 'auth-status' ? { authenticated: false } : {}) });
+  register(signedOut.on); await signedOut.emit('session.start', { surface: 'desktop' }); for (const timer of signedOut.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
+  assert.match((await signedOut.emit('tool.call', { tool: 'mcp__mainsequence__ms_onboarding', tool_use_id: 'o2' })).deny, /Sign in/);
+  assert.equal(sent(signedOut, 'onboarding').length, 0);
 });

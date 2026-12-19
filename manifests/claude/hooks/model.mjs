@@ -97,7 +97,7 @@ export function loginNotice(auth, now) {
   return { kind, at, key: `${kind}:${at}`, when: loginWhen(at, now) };
 }
 export function initialState(options = {}) {
-  return { tab: 'Home', expanded: {}, initPromise: null, runtimeChoice: null, runtimeProblem: '', runtimeNotice: '', runtimePromise: null, toolRefresh: null, mcpNames: {}, booting: null, booted: false, paneFault: null, selectPages: {}, codeDetail: null, codeFilter: 'all', toolsView: 'list', projectListView: false, homeStatusRequested: false, contextRevision: 0, initializing: false, repositoriesLoading: false, cwd: '', sessionId: '', ready: false, problem: '', version: '', closed: false,
+  return { tab: 'Home', expanded: {}, onboarding: null, onboardingRead: null, onboardingLoading: false, onboardingBusy: '', onboardingTicket: 0, initPromise: null, runtimeChoice: null, runtimeProblem: '', runtimeNotice: '', runtimePromise: null, toolRefresh: null, mcpNames: {}, booting: null, booted: false, paneFault: null, selectPages: {}, codeDetail: null, codeFilter: 'all', toolsView: 'list', projectListView: false, homeStatusRequested: false, contextRevision: 0, initializing: false, repositoriesLoading: false, cwd: '', sessionId: '', ready: false, problem: '', version: '', closed: false,
     // Shared with the other sessions through the plugin store: the JSON each key last held here, and the writers' timers.
     shared: { settings: '', environments: '', view: '', signals: null }, remoteOperations: [], syncing: null, syncedAt: 0, syncTimer: null,
     settingsTimer: null, viewTimer: null, activityTimer: null, activityHeartbeat: null, activityPublished: false,
