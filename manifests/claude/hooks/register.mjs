@@ -17,6 +17,7 @@ async function openPane($, state) {
   if (!state.booted) await ensureBoot($, state, { surface: 'desktop' });
   syncSharedPolling($, state); void syncShared($, state, true);
   if (state.booted && !state.initializing) void readSharedFolder($, state).catch(() => {});
+  if (state.booted && !state.initializing && state.tab === 'Home') void loadOnboarding($, state).catch(() => {});
   if (state.pluginCheckedAt && await $.clock.now() - state.pluginCheckedAt > PLUGIN_RECHECK_MS) void checkPlugin($, state).catch(() => {});
 }
 
@@ -63,7 +64,8 @@ function operationTitle(action) {
     'organization-project-setup': 'Set up project locally', 'open-project-workspace': 'Open project in Claude',
     'local-repositories': 'Discover local repositories', 'deployment-history': 'Read deployment history', 'deployment-run': 'Read deployment run',
     'deployment-release-history': 'Read release deployment history', 'deployment-active': 'Check running deployments', 'deployment-wait': 'Wait for a deployment',
-    'deployment-logs': 'Read deployment logs', 'plugin-version': 'Check for MainSequence updates', 'plugin-update': 'Update MainSequence plugin' })[action] || action.replaceAll('-', ' ');
+    'deployment-logs': 'Read deployment logs', 'plugin-version': 'Check for MainSequence updates', 'plugin-update': 'Update MainSequence plugin',
+    onboarding: 'Read the onboarding checklist', 'onboarding-step': 'Change an onboarding step', 'onboarding-link': 'Open Command Center' })[action] || action.replaceAll('-', ' ');
 }
 
 async function execute($, state, domain, quiet = false, observer = {}) {
@@ -103,7 +105,7 @@ async function execute($, state, domain, quiet = false, observer = {}) {
   // Session results depend on the backend alone: an environment or folder change while
   // the sign-in check is in flight must not discard it.
   const current = domain.scope === 'devtools' && sessionActions.has(action) ? backend === state.fields.backend : contextRevision === state.contextRevision;
-  if (current && currentMcp && !state.closed && !action.startsWith('organization-project') && !['agents-list', 'agent-get', 'agent-icons', 'mcp-catalog', 'mcp-tool-call', 'plugin-version', 'plugin-update', ...DEPLOY_ACTIONS].includes(action)) state.results[`${domain.scope}.${action}`] = publicResult;
+  if (current && currentMcp && !state.closed && !action.startsWith('organization-project') && !['agents-list', 'agent-get', 'agent-icons', 'mcp-catalog', 'mcp-tool-call', 'plugin-version', 'plugin-update', ...ONBOARDING_ACTIONS, ...DEPLOY_ACTIONS].includes(action)) state.results[`${domain.scope}.${action}`] = publicResult;
   if (LOGIN_FAILURES.has(result.error?.code) && action !== 'auth-status' && !state.closed) void recheckLogin($, state);
   if (action === 'auth-status' && current && !state.closed) void watchLogin($, state).catch(() => {});
   if (!quiet) update($);
@@ -222,6 +224,7 @@ async function runDev($, state, action, extra = {}) {
   if (result.status === 'success' && ['login', 'logout', 'refresh-token'].includes(action)) await execute($, state, devRequest(state, 'auth-status', { check: true }), true);
   // Signing in again brings back the environment the sessions share.
   if (result.status === 'success' && action === 'login' && !state.closed && revision === state.contextRevision) await loadEnvironments($, state);
+  if (result.status === 'success' && action === 'login' && !state.closed && state.tab === 'Home') void loadOnboarding($, state).catch(() => {});
   if (result.status === 'success' && !extra.dryRun && ['sync', 'install', 'update-sdk', 'update-agents', 'install-skills', 'skills-sync', 'env-cleanup'].includes(action)) {
     await execute($, state, devRequest(state, 'status'), true);
     if (action === 'update-sdk' || action === 'install') await execute($, state, devRequest(state, 'sdk-status'), true);
@@ -240,6 +243,7 @@ async function runDev($, state, action, extra = {}) {
 
 /** What a sign-out leaves: no environment, MCP connections or repositories of the account. */
 function clearSignedOut($, state) {
+  state.onboarding = null;
   clearMcp($, state); state.fields.mcpEnvironment = ''; delete state.results['devtools.mcp-environments']; state.selectedLocal = ''; state.fields.repositoryUid = ''; state.fields.branch = '';
   for (const key of ['devtools.repositories', 'projects.local-repositories', 'devtools.mcp-list', 'devtools.mcp-discover', 'devtools.mcp-tools']) delete state.results[key];
 }
@@ -466,6 +470,7 @@ function loadTab($, state) {
   if (tab === 'Projects' && state.fields.mcpEnvironment && !state.projectPage) background(loadOrganizationProjects($, state));
   if (tab === 'Code' && !state.results['devtools.repositories'] && !state.repositoriesLoading) background(loadRepositories($, state));
   if (tab === 'Home' || tab === 'Code') background(ensureLatestDeployments($, state));
+  if (tab === 'Home' && state.paneOpen) background(loadOnboarding($, state));
   if (tab === 'Releases' && state.fields.mcpEnvironment && !state.releases && !state.releasesLoading) background(loadReleases($, state));
 }
 
@@ -505,6 +510,8 @@ function actionsFor($, state) {
       update($);
     },
     tab: tab => selectTab($, state, tab),
+    onboarding: (stepKey, action) => background(onboardingAction($, state, stepKey, action)),
+    refreshOnboarding: () => background(loadOnboarding($, state)),
     openCode: target => background(openCode($, state, target)),
     closeCode: () => { state.codeDetail = null; state.confirmation = null; syncDeploymentPolling($, state); update($); },
     openDeployment: (uid, kind, origin) => background(openDeployment($, state, uid, kind, origin)),
@@ -890,6 +897,7 @@ async function boot($, state, e) {
   // The section the other sessions show; its details follow once startup has the environment.
   const view = record(await $.store.get('pane-view'));
   if (VIEWS.includes(view.tab)) state.tab = view.tab;
+  if (state.ready) await $.tool.register(ONBOARDING_TOOL_SPEC);
   await $.command.register({ name: 'ms', description: 'Open MainSequence or message an agent by handle', argumentHint: '[@agent <message> | agent <uid> <message>]', immediate: true });
   // Desktop hosts the engine through the SDK: session.start (and a plugin reload) can name no
   // surface although the session draws on the desktop. Ask the session which surfaces it has.
@@ -1137,6 +1145,7 @@ export function register(on, options = {}) {
       state.paneOpen = true;
       try { syncDeploymentPolling($, state); syncReleasePolling($, state); syncAgentIconPolling($, state); syncSharedPolling($, state); } catch { /* polling is optional */ }
       if (state.booted && !state.initializing) void readSharedFolder($, state).catch(() => {});
+      if (state.booted && !state.initializing && state.tab === 'Home') void loadOnboarding($, state).catch(() => {});
     }
     if (state.paneFault) return renderRecovery(ui, state, actions);
     try { return renderPane(ui, state, actions, { placement: e.props?.placement }); }
@@ -1180,6 +1189,7 @@ export function register(on, options = {}) {
     if (e.tool.startsWith('mcp__mainsequence__ms_agent_')) return handleAgentTool($, state, e);
     if (e.tool === `mcp__mainsequence__${DEPLOY_TOOL}`) return deploymentStatusTool($, state, e);
     if (e.tool === `mcp__mainsequence__${RELEASE_TOOL}`) return releasesTool($, state, e);
+    if (e.tool === `mcp__mainsequence__${ONBOARDING_TOOL}`) return onboardingTool($, state, e);
     // A session in the background follows an environment chosen in another one before its tools run.
     await syncShared($, state);
     let entry = state.mcpTools[e.tool];
@@ -1351,6 +1361,68 @@ const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4})
 // Deployments: remote state read from the environment's deployment history. Reads run quietly,
 // outside Activity and the running-operations counter, which count local operations only.
 const DEPLOY_ACTIONS = ['deployment-history', 'deployment-run', 'deployment-logs'];
+// The platform's onboarding checklist, the one Command Center's Tutorial shows, read as the signed-in account:
+// when Home is shown, when the pane opens on Home (back from Command Center), after a sign-in and on Check again;
+// never polled. Only the person's presses in the pane change it; the model reads it with ms_onboarding.
+const ONBOARDING_ACTIONS = ['onboarding', 'onboarding-step', 'onboarding-link'];
+const ONBOARDING_TOOL = 'ms_onboarding';
+const ONBOARDING_TOOL_SPEC = { name: ONBOARDING_TOOL, description: clean('MainSequence onboarding: read-only. The person\'s onboarding checklist, the same one Command Center\'s Tutorial shows: '
+  + 'every step in order with its title, whether it is done or turned off, and where it is done (placeLabel "In Command Center", or null for a step done here in the code assistant). '
+  + 'summary says how many are done and which step is next. The person marks, turns off, turns on or redoes a step in the MainSequence pane; never offer to do it for them.'),
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false } };
+const onboardingScope = state => ({ ...(state.fields.backend.trim() ? { backend: state.fields.backend.trim() } : {}), expectedAccount: signedInAccount(state) });
+const onboardingChecklist = result => Array.isArray(result?.data?.steps) ? publicValue(result.data) : null;
+/** One read at a time for the same backend and account: Home, the pane opening and a sign-in can ask at once. */
+function loadOnboarding($, state) {
+  const key = JSON.stringify([state.fields.backend, signedInAccount(state)]);
+  if (state.onboardingRead?.key === key) return state.onboardingRead.promise;
+  const read = { key, promise: readOnboarding($, state).finally(() => { if (state.onboardingRead === read) state.onboardingRead = null; }) };
+  state.onboardingRead = read;
+  return read.promise;
+}
+async function readOnboarding($, state) {
+  const account = signedInAccount(state), backend = state.fields.backend;
+  if (!account || state.closed) { state.onboarding = null; return; }
+  const ticket = ++state.onboardingTicket;
+  state.onboardingLoading = true; update($);
+  try {
+    const result = await execute($, state, request('devtools', 'onboarding', onboardingScope(state)), true);
+    if (state.closed || ticket !== state.onboardingTicket || backend !== state.fields.backend || account !== signedInAccount(state)) return;
+    // A person without an Organization, or a backend that cannot answer now, has no card.
+    const checklist = result.status === 'success' ? onboardingChecklist(result) : null;
+    state.onboarding = checklist ? { backend, account, checklist } : null;
+  } finally { if (ticket === state.onboardingTicket) state.onboardingLoading = false; update($); }
+}
+async function onboardingAction($, state, stepKey, action) {
+  const account = signedInAccount(state), backend = state.fields.backend;
+  if (!account || state.closed || state.onboardingBusy) return;
+  state.onboardingBusy = stepKey; update($);
+  try {
+    if (action === 'open_command_center') {
+      const opened = await execute($, state, request('devtools', 'onboarding-link', { commandCenterUrl: state.fields.commandCenterUrl }), true);
+      $.ui.toast(clean(opened.summary));
+      return;
+    }
+    const ticket = ++state.onboardingTicket;
+    const result = await execute($, state, request('devtools', 'onboarding-step', { ...onboardingScope(state), stepKey, stepAction: action }), true);
+    if (state.closed || backend !== state.fields.backend || account !== signedInAccount(state)) return;
+    // The answer is the whole checklist, also when the step was gone and devtools read it again.
+    const checklist = onboardingChecklist(result);
+    if (checklist && ticket === state.onboardingTicket) state.onboarding = { backend, account, checklist };
+    if (result.status !== 'success') { $.ui.toast(clean(result.summary)); if (!checklist) void loadOnboarding($, state).catch(() => {}); }
+  } finally { state.onboardingBusy = ''; state.onboardingLoading = false; update($); }
+}
+async function onboardingTool($, state, e) {
+  await toolsReady($, state);
+  if (state.closed) return { deny: 'This session has ended.' };
+  const account = signedInAccount(state), backend = state.fields.backend;
+  if (!account) return { deny: 'Sign in to MainSequence in the pane before reading the onboarding checklist.' };
+  const result = await execute($, state, request('devtools', 'onboarding', onboardingScope(state)), true);
+  const checklist = result.status === 'success' ? onboardingChecklist(result) : null;
+  if (checklist && !state.closed && backend === state.fields.backend && account === signedInAccount(state)) { state.onboarding = { backend, account, checklist }; update($); }
+  return toolResult(result);
+}
+
 const DEPLOY_TOOL = 'ms_deployment_status';
 const DEPLOY_POLL_LIMIT = 360;
 
