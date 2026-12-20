@@ -1388,9 +1388,13 @@ async function readOnboarding($, state) {
   try {
     const result = await execute($, state, request('devtools', 'onboarding', onboardingScope(state)), true);
     if (state.closed || ticket !== state.onboardingTicket || backend !== state.fields.backend || account !== signedInAccount(state)) return;
-    // A person without an Organization, or a backend that cannot answer now, has no card.
+    // A person without an Organization has no checklist and no card. Any other failure shows in the card, with the
+    // checklist last read for this backend and account if there is one: the card never goes without saying why.
     const checklist = result.status === 'success' ? onboardingChecklist(result) : null;
-    state.onboarding = checklist ? { backend, account, checklist } : null;
+    const held = state.onboarding?.backend === backend && state.onboarding?.account === account ? state.onboarding.checklist : null;
+    state.onboarding = checklist ? { backend, account, checklist }
+      : result.error?.code === 'FORBIDDEN' ? null
+      : { backend, account, checklist: held, error: clean(result.summary) || 'The onboarding checklist could not be read.' };
   } finally { if (ticket === state.onboardingTicket) state.onboardingLoading = false; update($); }
 }
 async function onboardingAction($, state, stepKey, action) {
