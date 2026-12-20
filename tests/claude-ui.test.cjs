@@ -2652,29 +2652,32 @@ function onboardingFixture({ saved, onboarding = () => onboardingRead('onboardin
 }
 const sent = (f, action) => f.calls.filter(call => call.request?.request.action === action).map(call => call.request.request);
 
-test('Home shows the onboarding checklist with where each step is done, and the person changes a step there', async () => {
+test('Home shows only the current onboarding step, where it is done, and the person changes it there', async () => {
   const { register } = await load(); const f = onboardingFixture({ saved: { commandCenterUrl: 'https://cc.example' } }); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
   await f.pane(); await flush();
   const text = JSON.stringify(await f.pane());
-  assert.match(text, /Tutorial.*1 of 2 done/s);
-  assert.match(text, /"You".*1\. Connect your code assistant.*"Done".*"Organization".*↗ In Command Center.*2\. Connect your organization's cloud.*"To do"/s);
+  assert.match(text, /Tutorial.*1 of 2 done.*Step 2 of 2 · ↗ In Command Center.*Connect your organization's cloud.*"To do"/s);
+  // One step, never the list: the done step is not on the card.
+  assert.doesNotMatch(text, /Connect your code assistant|"You"|"Organization"/);
   // The checklist is read as the signed-in account; it needs no environment.
   assert.deepEqual(sent(f, 'onboarding'), [{ action: 'onboarding', backend: 'https://api.main-sequence.app', expectedAccount: 'fixture-user' }]);
-  assert.equal(f.find(await f.pane(), 'tutorial-connect_code_assistant-open'), undefined, 'a done step has nothing to open');
-  assert.ok(f.find(await f.pane(), 'tutorial-connect_code_assistant-redo'));
-  assert.equal(f.find(await f.pane(), 'tutorial-connect_cloud-open').props.variant, 'primary', 'the next step leads');
+  assert.equal(f.find(await f.pane(), 'tutorial-step-connect_code_assistant'), undefined);
+  assert.equal(f.find(await f.pane(), 'tutorial-connect_code_assistant-redo'), undefined);
+  assert.equal(f.find(await f.pane(), 'tutorial-connect_cloud-open').props.variant, 'primary', 'the step leads with Command Center');
+  assert.ok(f.find(await f.pane(), 'tutorial-connect_cloud-turn_off'));
   await f.press('tutorial-connect_cloud-open');
   assert.deepEqual(sent(f, 'onboarding-link'), [{ action: 'onboarding-link', commandCenterUrl: 'https://cc.example' }]);
   assert.ok(f.calls.some(call => call.toast === 'onboarding-link completed.'));
   await f.press('tutorial-connect_cloud-mark_done');
   assert.deepEqual(sent(f, 'onboarding-step'), [{ action: 'onboarding-step', backend: 'https://api.main-sequence.app', expectedAccount: 'fixture-user', stepKey: 'connect_cloud', stepAction: 'mark_done' }]);
-  // The answer is the checklist: every step is settled, so the card folds and keeps a way back in.
-  let tree = await f.pane();
+  // The answer is the checklist: every step is settled, so the card is one line with the way to Command Center.
+  const tree = await f.pane();
   assert.match(JSON.stringify(tree), /2 of 2 done.*Every step is done or turned off/s);
-  assert.equal(f.find(tree, 'tutorial-step-connect_cloud'), undefined);
-  await f.press('toggle-tutorial'); tree = await f.pane();
-  assert.ok(f.find(tree, 'tutorial-connect_cloud-redo')); assert.equal(f.find(tree, 'tutorial-connect_cloud-open'), undefined);
+  assert.equal(f.find(tree, 'tutorial-step-connect_cloud'), undefined); assert.equal(f.find(tree, 'tutorial-connect_cloud-redo'), undefined);
+  assert.equal(f.find(tree, 'toggle-tutorial'), undefined, 'nothing unfolds into a list');
+  await f.press('tutorial-open');
+  assert.equal(sent(f, 'onboarding-link').length, 2);
   // Nothing in Activity: the checklist is not an operation.
   await f.press('tab-Activity'); assert.doesNotMatch(JSON.stringify(await f.pane()), /onboarding/i);
   // Back on Home it is read again, and only then: no timer re-reads it.
@@ -2696,7 +2699,7 @@ test('the checklist offers no Command Center link without its URL, and a person 
   assert.equal(sent(g, 'onboarding').length, 1); assert.doesNotMatch(JSON.stringify(await g.pane()), /Tutorial/);
 });
 
-test('a failed read says why in the card, with Check again, above the checklist last read', async () => {
+test('a failed read says why in the card, with Check again, above the step last read', async () => {
   const { register } = await load();
   const failed = () => ({ schemaVersion: 1, action: 'onboarding', status: 'failure', summary: 'The backend returned HTTP 500 for POST /auth/token/refresh/.', error: { code: 'API_ERROR', message: 'The backend returned HTTP 500 for POST /auth/token/refresh/.' } });
   let answer = failed;
