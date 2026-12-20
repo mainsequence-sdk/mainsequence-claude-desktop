@@ -107,9 +107,10 @@ section and Activity are the same in every session, whichever project it is in. 
 - **Home.** A **Next steps** card until you have signed in, chosen an environment and a
   repositories folder; **This session** with the Code session's folder, **Check status**
   and **Update SDK** when one is available; and the last three operations of every session.
-  Once you are signed in, a **Tutorial** card shows the onboarding steps Command Center's
-  Tutorial shows, with what is done. A step done in Command Center says so and opens it;
-  mark, turn off, turn on or redo any step there. Claude can read it with `ms_onboarding`.
+  Once you are signed in, a **Tutorial** card shows your current onboarding step, as
+  Command Center's Tutorial card does: where it is done, **Open in Command Center**,
+  **Mark as done** and **Turn off**. Once every step is done it is one line. Claude can read
+  the whole checklist with `ms_onboarding`.
 - **Code.** The session folder, every repository of your account (marked **Local** when a
   canonical checkout exists) and other local copies under the repositories folder. **Set
   up** clones a repository into `<folder>/<organization>/projects/<name>-<uid>` with its

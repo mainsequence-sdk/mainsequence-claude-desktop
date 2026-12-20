@@ -104,18 +104,20 @@ is the one part of the pane that differs between Code sessions. **Recent** shows
 the last three operations of every session. Nothing is spawned on startup beyond the existing
 preference and session reads.
 
-Once you are signed in, a **Tutorial** card shows your onboarding checklist, the same list
-as Command Center's Tutorial, read through devtools' `onboarding` action as the signed-in
-account. Steps keep the platform's order under **You** and **Organization**, each with its
-status (Done, In progress and Failed in the host's colours) and the done count. A step done
-in Command Center shows **↗ In Command Center** above it and, when the Command Center URL
-is set in Settings, **Open in Command Center**; the pane does not guide it. Every step has
-**Mark as done**, **Turn off**, **Turn on** or **Redo**, sent with `onboarding-step`; the
-answer is the whole checklist and replaces the card. The card is read when Home is shown,
-when the pane opens on Home, after a sign-in and on **Check again**, never on a timer, and
-folds once every step is done or turned off. When a read fails, the card says why at the
-top, with the backend's answer, above the checklist last read if there is one; **Check
-again** reads it again. A person without an Organization has no checklist and no card.
+Once you are signed in, a **Tutorial** card shows one step of your onboarding checklist,
+read through devtools' `onboarding` action as the signed-in account, as Command Center's
+Tutorial card does: never the whole list. While a step is pending it is the current step,
+the first in the platform's order that is neither done nor turned off, with **Step N of
+M**, the done count, where it is done (**↗ In Command Center**), its words and its status
+(In progress and Failed in the host's colours). Its buttons are **Open in Command Center**
+for a step done there, when the Command Center URL is set in Settings (the pane does not
+guide it), then **Mark as done** and **Turn off**, sent with `onboarding-step`; the answer
+is the whole checklist and replaces the card. Once every step is done or turned off the
+card is one line, with **Open in Command Center**, where **Redo** and **Turn on** are. The
+card is read when Home is shown, when the pane opens on Home, after a sign-in and on
+**Check again**, never on a timer. When a read fails, the card says why at the top, with
+the backend's answer, above the step last read if there is one; **Check again** reads it
+again. A person without an Organization has no checklist and no card.
 
 The model tool `ms_onboarding` is registered when the session starts. It reads the same
 checklist, with a summary of what is done and which step is next, and changes nothing:
