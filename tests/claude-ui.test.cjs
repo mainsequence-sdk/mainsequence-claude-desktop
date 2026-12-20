@@ -2683,7 +2683,7 @@ test('Home shows the onboarding checklist with where each step is done, and the 
   await f.press('tutorial-refresh'); assert.equal(sent(f, 'onboarding').length, reads + 2);
 });
 
-test('the checklist offers no Command Center link without its URL and hides when it cannot be read', async () => {
+test('the checklist offers no Command Center link without its URL, and a person without an Organization has no card', async () => {
   const { register } = await load(); const f = onboardingFixture(); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
   await f.pane(); await flush();
@@ -2694,6 +2694,35 @@ test('the checklist offers no Command Center link without its URL and hides when
   register(g.on); await g.emit('session.start', { surface: 'desktop' }); for (const timer of g.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
   await g.pane(); await flush();
   assert.equal(sent(g, 'onboarding').length, 1); assert.doesNotMatch(JSON.stringify(await g.pane()), /Tutorial/);
+});
+
+test('a failed read says why in the card, with Check again, above the checklist last read', async () => {
+  const { register } = await load();
+  const failed = () => ({ schemaVersion: 1, action: 'onboarding', status: 'failure', summary: 'The backend returned HTTP 500 for POST /auth/token/refresh/.', error: { code: 'API_ERROR', message: 'The backend returned HTTP 500 for POST /auth/token/refresh/.' } });
+  let answer = failed;
+  const f = onboardingFixture({ onboarding: () => answer() }); register(f.on);
+  await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
+  await f.pane(); await flush();
+  let tree = await f.pane();
+  assert.match(JSON.stringify(tree), /"Tutorial".*! Your onboarding checklist could not be read\. The backend returned HTTP 500 for POST \/auth\/token\/refresh\/\./s);
+  assert.ok(f.find(tree, 'tutorial-refresh'), 'the card offers Check again');
+  assert.equal(f.find(tree, 'tutorial-step-connect_cloud'), undefined, 'there is no checklist to show yet');
+  // Check again reads it again, and the checklist replaces the failure.
+  answer = () => onboardingRead('onboarding', 'todo');
+  await f.press('tutorial-refresh'); await flush(); tree = await f.pane();
+  assert.ok(f.find(tree, 'tutorial-step-connect_cloud')); assert.doesNotMatch(JSON.stringify(tree), /could not be read/);
+  // A later failure keeps the checklist last read, under the failure.
+  answer = failed;
+  await f.press('tutorial-refresh'); await flush(); tree = await f.pane();
+  assert.match(JSON.stringify(tree), /1 of 2 done.*could not be read.*Connect your organization's cloud/s);
+  assert.ok(f.find(tree, 'tutorial-connect_cloud-mark_done'), 'the person can still change a step');
+  // The answer to a step press is the checklist: the failure goes.
+  await f.press('tutorial-connect_cloud-mark_done'); await flush();
+  assert.doesNotMatch(JSON.stringify(await f.pane()), /could not be read/);
+  // A person who has lost their Organization has no card, not an error.
+  answer = () => ({ schemaVersion: 1, action: 'onboarding', status: 'failure', summary: 'Onboarding requires a user organization.', error: { code: 'FORBIDDEN', message: 'Onboarding requires a user organization.' } });
+  await f.press('tutorial-refresh'); await flush();
+  assert.doesNotMatch(JSON.stringify(await f.pane()), /Tutorial/);
 });
 
 test('ms_onboarding gives the model the checklist to read and nothing to change', async () => {

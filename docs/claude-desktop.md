@@ -113,8 +113,9 @@ is set in Settings, **Open in Command Center**; the pane does not guide it. Ever
 **Mark as done**, **Turn off**, **Turn on** or **Redo**, sent with `onboarding-step`; the
 answer is the whole checklist and replaces the card. The card is read when Home is shown,
 when the pane opens on Home, after a sign-in and on **Check again**, never on a timer, and
-folds once every step is done or turned off. It is hidden when the checklist cannot be
-read, for example for a person without an Organization.
+folds once every step is done or turned off. When a read fails, the card says why at the
+top, with the backend's answer, above the checklist last read if there is one; **Check
+again** reads it again. A person without an Organization has no checklist and no card.
 
 The model tool `ms_onboarding` is registered when the session starts. It reads the same
 checklist, with a summary of what is done and which step is next, and changes nothing:
