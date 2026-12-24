@@ -2635,7 +2635,7 @@ test('ms_releases reads the deployment history, says what deploys and waits for 
   assert.match((await none.emit('tool.call', { tool: 'mcp__mainsequence__ms_releases', tool_use_id: 'r9', action: 'history' })).deny, /Choose a MainSequence organization environment/);
 });
 
-// The onboarding checklist as devtools reads it from the platform: its own words, labels and actions per step.
+// The onboarding checklist as devtools reads it from the platform: every step it sends, with labels and actions.
 const onboardingBody = cloud => ({ steps: [
   { key: 'connect_code_assistant', scope: 'user', place: 'command_center', status: 'done', turned_off: false, completed_at: '2026-01-02T03:04:05Z', completed_how: 'recorded' },
   { key: 'connect_cloud', scope: 'organization', place: 'command_center', status: cloud, turned_off: false, completed_at: null, completed_how: null }] });
@@ -2652,14 +2652,14 @@ function onboardingFixture({ saved, onboarding = () => onboardingRead('onboardin
 }
 const sent = (f, action) => f.calls.filter(call => call.request?.request.action === action).map(call => call.request.request);
 
-test('Home shows only the current onboarding step, where it is done, and the person changes it there', async () => {
+test('Home opens the current onboarding step, where it is done, and the person changes it there', async () => {
   const { register } = await load(); const f = onboardingFixture({ saved: { commandCenterUrl: 'https://cc.example' } }); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
   await f.pane(); await flush();
   const text = JSON.stringify(await f.pane());
-  assert.match(text, /Tutorial.*1 of 2 done.*Step 2 of 2 · ↗ In Command Center.*Connect your organization's cloud.*"To do"/s);
-  // One step, never the list: the done step is not on the card.
-  assert.doesNotMatch(text, /Connect your code assistant|"You"|"Organization"/);
+  assert.match(text, /Tutorial.*1 of 2 done.*Step 2 of 2 · ↗ Command center.*Connect cloud.*"Todo"/s);
+  // The done step is one line, not open.
+  assert.match(text, /✓ Connect code assistant/);
   // The checklist is read as the signed-in account; it needs no environment.
   assert.deepEqual(sent(f, 'onboarding'), [{ action: 'onboarding', backend: 'https://api.main-sequence.app', expectedAccount: 'fixture-user' }]);
   assert.equal(f.find(await f.pane(), 'tutorial-step-connect_code_assistant'), undefined);
@@ -2671,11 +2671,10 @@ test('Home shows only the current onboarding step, where it is done, and the per
   assert.ok(f.calls.some(call => call.toast === 'onboarding-link completed.'));
   await f.press('tutorial-connect_cloud-mark_done');
   assert.deepEqual(sent(f, 'onboarding-step'), [{ action: 'onboarding-step', backend: 'https://api.main-sequence.app', expectedAccount: 'fixture-user', stepKey: 'connect_cloud', stepAction: 'mark_done' }]);
-  // The answer is the checklist: every step is settled, so the card is one line with the way to Command Center.
+  // The answer is the checklist: every step is settled, so the counts say so, with the tutorial folded.
   const tree = await f.pane();
-  assert.match(JSON.stringify(tree), /2 of 2 done.*Every step is done or turned off/s);
+  assert.match(JSON.stringify(tree), /2 of 2 done/);
   assert.equal(f.find(tree, 'tutorial-step-connect_cloud'), undefined); assert.equal(f.find(tree, 'tutorial-connect_cloud-redo'), undefined);
-  assert.equal(f.find(tree, 'toggle-tutorial'), undefined, 'nothing unfolds into a list');
   await f.press('tutorial-open');
   assert.equal(sent(f, 'onboarding-link').length, 2);
   // Nothing in Activity: the checklist is not an operation.
@@ -2684,6 +2683,33 @@ test('Home shows only the current onboarding step, where it is done, and the per
   const reads = sent(f, 'onboarding').length; await f.press('tab-Home'); await flush();
   assert.equal(sent(f, 'onboarding').length, reads + 1);
   await f.press('tutorial-refresh'); assert.equal(sent(f, 'onboarding').length, reads + 2);
+});
+
+test('Home shows every tutorial the platform sends, open at the step the person is on, also one the plugin has never heard of', async () => {
+  const at = (key, tutorial, extra = {}) => ({ key, scope: 'user', place: 'command_center', tutorial, status: 'done', turned_off: false, completed_at: null, completed_how: null, answer: null, repository_name: null, ...extra });
+  const own = { place: 'harness', status: 'todo', repository_name: 'example-tutorial' };
+  let steps = [at('connect_code_assistant', 'platform_setup'), at('connect_cloud', 'platform_setup'), at('install_metatables', 'projects'), at('explore_project', 'projects', { status: 'todo', turned_off: true }),
+    at('push_tutorial_repository', 'own_project', { place: 'harness' }), at('run_migration_job', 'own_project', own), at('a_future_step', 'own_project', own)];
+  const read = () => { const checklist = devtools.parseOnboardingChecklist({ steps }); return { ...success('onboarding', checklist), summary: devtools.onboardingSummary(checklist) }; };
+  const { register } = await load(); const f = onboardingFixture({ onboarding: read, saved: { commandCenterUrl: 'https://cc.example' } }); register(f.on);
+  await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
+  await f.pane(); await flush();
+  let tree = await f.pane(); const text = JSON.stringify(tree);
+  assert.match(text, /4 of 6 done.*1\. Platform setup · 2 of 2 done.*2\. Projects · 1 of 1 done.*3\. Own project.*1 of 3 done.*✓ Push tutorial repository.*Step 2 of 3.*Run migration job.*example-tutorial.*"Todo".*○ A future step/s);
+  assert.doesNotMatch(text, /Command center|Harness/i);
+  // Done here, so it leads with its first action and offers no link; the settled tutorials are folded.
+  assert.equal(f.find(tree, 'tutorial-run_migration_job-mark_done').props.variant, 'primary');
+  assert.equal(f.find(tree, 'tutorial-run_migration_job-open'), undefined);
+  assert.equal(f.find(tree, 'tutorial-show-connect_cloud'), undefined);
+  // A folded tutorial unfolds, and a turned-off step can be turned on from there.
+  await f.press('toggle-tutorial-projects'); await f.press('tutorial-show-explore_project'); tree = await f.pane();
+  assert.match(JSON.stringify(tree), /– Explore project · Turned off/);
+  await f.press('tutorial-explore_project-turn_on');
+  assert.deepEqual(sent(f, 'onboarding-step').map(({ stepKey, stepAction }) => [stepKey, stepAction]), [['explore_project', 'turn_on']]);
+  // A step this version cannot read is named, and the card never says that everything is done.
+  steps = [at('connect_cloud', 'platform_setup'), at('later', 'platform_setup', { status: null })];
+  await f.press('tutorial-refresh'); await flush();
+  assert.match(JSON.stringify(await f.pane()), /1 more step needs a newer MainSequence plugin/);
 });
 
 test('the checklist offers no Command Center link without its URL, and a person without an Organization has no card', async () => {
@@ -2717,7 +2743,7 @@ test('a failed read says why in the card, with Check again, above the step last 
   // A later failure keeps the checklist last read, under the failure.
   answer = failed;
   await f.press('tutorial-refresh'); await flush(); tree = await f.pane();
-  assert.match(JSON.stringify(tree), /1 of 2 done.*could not be read.*Connect your organization's cloud/s);
+  assert.match(JSON.stringify(tree), /1 of 2 done.*could not be read.*Connect cloud/s);
   assert.ok(f.find(tree, 'tutorial-connect_cloud-mark_done'), 'the person can still change a step');
   // The answer to a step press is the checklist: the failure goes.
   await f.press('tutorial-connect_cloud-mark_done'); await flush();
@@ -2737,8 +2763,8 @@ test('ms_onboarding gives the model the checklist to read and nothing to change'
   const answer = await f.emit('tool.call', { tool: 'mcp__mainsequence__ms_onboarding', tool_use_id: 'o1' });
   assert.equal(answer.isError, undefined);
   const body = JSON.parse(answer.result[0].text);
-  assert.match(body.summary, /1 of 2 onboarding steps done\. Next: step 2, Connect your organization's cloud, done in Command Center\./);
-  assert.deepEqual(body.data.steps.map(step => [step.key, step.placeLabel]), [['connect_code_assistant', 'In Command Center'], ['connect_cloud', 'In Command Center']]);
+  assert.match(body.summary, /1 of 2 onboarding steps done\. Next: step 2, Connect cloud \(Command center\)\./);
+  assert.deepEqual(body.data.steps.map(step => [step.key, step.placeLabel]), [['connect_code_assistant', 'Command center'], ['connect_cloud', 'Command center']]);
   assert.equal(sent(f, 'onboarding-step').length, 0);
   const signedOut = fixture({ respond: domain => success(domain.request.action, domain.request.action === 'auth-status' ? { authenticated: false } : {}) });
   register(signedOut.on); await signedOut.emit('session.start', { surface: 'desktop' }); for (const timer of signedOut.timers.filter(t => t.ms === 0)) timer.callback(); await flush();

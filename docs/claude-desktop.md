@@ -104,19 +104,22 @@ is the one part of the pane that differs between Code sessions. **Recent** shows
 the last three operations of every session. Nothing is spawned on startup beyond the existing
 preference and session reads.
 
-Once you are signed in, a **Tutorial** card shows one step of your onboarding checklist,
-read through devtools' `onboarding` action as the signed-in account, as Command Center's
-Tutorial card does: never the whole list. While a step is pending it is the current step,
-the first in the platform's order that is neither done nor turned off, with **Step N of
-M**, the done count, where it is done (**↗ In Command Center**), its words and its status
-(In progress and Failed in the host's colours). Its buttons are **Open in Command Center**
-for a step done there, when the Command Center URL is set in Settings (the pane does not
-guide it), then **Mark as done** and **Turn off**, sent with `onboarding-step`; the answer
-is the whole checklist and replaces the card. Once every step is done or turned off the
-card is one line, with **Open in Command Center**, where **Redo** and **Turn on** are. The
-card is read when Home is shown, when the pane opens on Home, after a sign-in and on
+Once you are signed in, a **Tutorial** card shows your onboarding checklist, read through
+devtools' `onboarding` action as the signed-in account: every tutorial and step the platform
+sends, in its order and with its words; one sent without a title is named by its key. The
+current step is the first that is neither done nor turned off. Its tutorial shows its steps,
+one line each, with the current one open: **Step N of M** of that tutorial, where it is done
+(nothing for a step done here in Claude), its words, its repository and its status. Every
+title, status, place and action is the platform's, or its own key made readable: the card has
+no words of its own for them. A step done in Command Center has **Open in Command Center**,
+when the Command Center URL is set in Settings; the step's actions follow, sent with
+`onboarding-step`, and the answer is the whole checklist and replaces the card. The other
+tutorials are folded under their done counts, and any other step opens on a press, with its
+own actions. When the platform sends a step this version
+cannot read, the card says that a newer plugin is needed.
+The card is read when Home is shown, when the pane opens on Home, after a sign-in and on
 **Check again**, never on a timer. When a read fails, the card says why at the top, with
-the backend's answer, above the step last read if there is one; **Check again** reads it
+the backend's answer, above the checklist last read if there is one; **Check again** reads it
 again. A person without an Organization has no checklist and no card.
 
 The model tool `ms_onboarding` is registered when the session starts. It reads the same
