@@ -14,38 +14,60 @@ export function heldChecklist(state, account) {
   return Array.isArray(checklist?.steps) ? checklist : null;
 }
 
+const settledStep = step => step.turnedOff || step.status === 'done';
+const mark = step => step.turnedOff ? '–' : { done: '✓', failed: '!', in_progress: '◌' }[step.status] || '○';
+
 /**
- * The platform's onboarding checklist on Home, as Command Center's Tutorial card shows it: one step, never the list.
- * While a step is pending it is the current step (the first neither done nor turned off) with "Step N of M", where it
- * is done, its words, its status and the person's buttons: Open in Command Center for a step done there, when the
- * Command Center URL is set, then Mark as done and Turn off. Once every step is done or turned off it is one line
- * with Open in Command Center, where Redo and Turn on are. A read that failed says why at the top, above the step
+ * The platform's onboarding checklist on Home, as the platform sends it: its tutorials, their steps, and the step the
+ * person is on. The tutorial of the current step (the first neither done nor turned off) shows its steps, one line each,
+ * with the current one open: "Step N of M" of that tutorial, where it is done, its words, its repository, its status and
+ * the person's buttons. The other tutorials stay folded under their done counts, and any other step opens on a press, so
+ * a done step can be redone and a turned-off one turned on. Every title, status, place and
+ * action is the platform's, or its own key made readable: the card has no words of its own for them. Steps
+ * this version cannot read are named, never passed over. A read that failed says why at the top, above the checklist
  * last read if there is one, with Check again.
  */
 export function renderTutorial(p, state, actions, account) {
-  const { card, row, inline, title, caption, status, badge, buttons, button } = p;
+  const { card, row, column, inline, title, caption, status, badge, buttons, button, toggle } = p;
   const held = heldOnboarding(state, account), checklist = heldChecklist(state, account);
   const busy = !!state.onboardingBusy || state.onboardingLoading;
   const refresh = button('tutorial-refresh', state.onboardingLoading ? 'Checking…' : 'Check again', actions.refreshOnboarding, { plain: true, dim: true, available: !busy });
   const failure = held?.error && status('error', `Your onboarding checklist could not be read. ${held.error}`);
-  if (!checklist?.steps.length) return failure ? card('Tutorial', [failure], inline([refresh])) : null;
+  const unreadable = checklist?.unreadable > 0 && status('warning', `${checklist.unreadable} more ${checklist.unreadable === 1 ? 'step needs' : 'steps need'} a newer MainSequence plugin. Update it to see ${checklist.unreadable === 1 ? 'it' : 'them'}.`);
+  if (!checklist?.steps.length) return failure || unreadable ? card('Tutorial', [failure, unreadable], inline([refresh])) : null;
   const commandCenter = String(state.fields.commandCenterUrl || '').trim();
-  const control = inline([caption(`${checklist.done} of ${checklist.total} done`), refresh]);
-  const step = checklist.steps.find(item => item.key === checklist.currentStepKey);
-  if (!step || step.turnedOff || step.status === 'done') {
-    return card('Tutorial', [failure, inline([status('success', 'Every step is done or turned off.'),
-      commandCenter && button('tutorial-open', 'Open in Command Center', () => actions.onboarding(step?.key || 'tutorial', 'open_command_center'), { plain: true, available: !busy })], { flexWrap: 'wrap' })], control);
-  }
-  const open = step.place === 'command_center' && commandCenter;
-  const press = action => () => actions.onboarding(step.key, action);
-  return card('Tutorial', [failure,
-    caption([`Step ${step.number} of ${checklist.steps.length}`, step.placeLabel && `↗ ${step.placeLabel}`].filter(Boolean).join(' · '), { weight: 'semibold' }),
-    row(`tutorial-step-${step.key}`, [title(step.title), caption(step.description)], [badge(step.label, KIND[step.status])]),
-    buttons([
-      open && button(`tutorial-${step.key}-open`, 'Open in Command Center', press('open_command_center'), { primary: true, available: !busy }),
-      ...(Array.isArray(step.actions) ? step.actions : []).map(item => {
-        const { action, label } = record(item), lead = !open && action === 'mark_done';
-        return button(`tutorial-${step.key}-${action}`, label, press(action), { primary: lead, plain: !lead, dim: !lead, available: !busy });
-      }),
-    ])], control);
+  const current = checklist.steps.find(step => step.key === checklist.currentStepKey && !settledStep(step));
+
+  const details = (step, position, lead) => {
+    const open = step.place === 'command_center' && commandCenter;
+    const press = action => () => actions.onboarding(step.key, action);
+    return column([
+      caption([position, step.placeLabel && (step.place === 'harness' ? step.placeLabel : `↗ ${step.placeLabel}`)].filter(Boolean).join(' · '), { weight: 'semibold' }),
+      row(`tutorial-step-${step.key}`, [title(step.title), step.description && caption(step.description), step.repositoryName && caption(step.repositoryName)],
+        [badge(step.label, step.turnedOff ? undefined : KIND[step.status])]),
+      buttons([
+        open && button(`tutorial-${step.key}-open`, 'Open in Command Center', press('open_command_center'), { primary: lead, plain: !lead, available: !busy }),
+        ...(Array.isArray(step.actions) ? step.actions : []).map((item, index) => {
+          const { action, label } = record(item), first = lead && !open && index === 0;
+          return button(`tutorial-${step.key}-${action}`, label, press(action), { primary: first, plain: !first, dim: !first, available: !busy });
+        }),
+      ]),
+    ]);
+  };
+  const stepsOf = tutorial => tutorial.stepKeys.map((key, index) => {
+    const step = checklist.steps.find(item => item.key === key);
+    if (!step) return null;
+    const position = `Step ${index + 1} of ${tutorial.stepKeys.length}`;
+    if (step === current) return details(step, position, true);
+    const line = button(`tutorial-show-${key}`, `${mark(step)} ${step.title}${step.turnedOff ? ` · ${step.label}` : ''}`, () => actions.toggle(`tutorial-step-${key}`), { plain: true, dim: settledStep(step) });
+    return state.expanded[`tutorial-step-${key}`] ? column([line, details(step, position, false)], { gap: 0 }) : line;
+  });
+  const tutorials = (checklist.tutorials || []).map(tutorial => {
+    const name = [`${tutorial.number}.`, tutorial.title].filter(Boolean).join(' '), count = `${tutorial.done} of ${tutorial.total} done`;
+    if (current && tutorial.stepKeys.includes(current.key)) return column([inline([title(name), caption(count)]), ...stepsOf(tutorial)]);
+    const fold = `tutorial-${tutorial.key ?? 'other'}`;
+    return column([toggle(fold, `${name} · ${count}`), ...(state.expanded[fold] ? stepsOf(tutorial) : [])]);
+  });
+  const settled = !current && commandCenter && button('tutorial-open', 'Open in Command Center', () => actions.onboarding('tutorial', 'open_command_center'), { plain: true, available: !busy });
+  return card('Tutorial', [failure, settled, ...tutorials, unreadable], inline([caption(`${checklist.done} of ${checklist.total} done`), refresh]));
 }

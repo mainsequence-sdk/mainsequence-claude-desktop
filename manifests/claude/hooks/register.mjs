@@ -1367,7 +1367,7 @@ const DEPLOY_ACTIONS = ['deployment-history', 'deployment-run', 'deployment-logs
 const ONBOARDING_ACTIONS = ['onboarding', 'onboarding-step', 'onboarding-link'];
 const ONBOARDING_TOOL = 'ms_onboarding';
 const ONBOARDING_TOOL_SPEC = { name: ONBOARDING_TOOL, description: clean('MainSequence onboarding: read-only. The person\'s onboarding checklist, the same one Command Center\'s Tutorial shows: '
-  + 'every step in order with its title, whether it is done or turned off, and where it is done (placeLabel "In Command Center", or null for a step done here in the code assistant). '
+  + 'its tutorials, and every step in order with its tutorial, title, repository, whether it is done or turned off, and where it is done (place command_center for Command Center, or harness for a step done here in the code assistant). '
   + 'summary says how many are done and which step is next. The person marks, turns off, turns on or redoes a step in the MainSequence pane; never offer to do it for them.'),
   inputSchema: { type: 'object', properties: {}, additionalProperties: false } };
 const onboardingScope = state => ({ ...(state.fields.backend.trim() ? { backend: state.fields.backend.trim() } : {}), expectedAccount: signedInAccount(state) });
