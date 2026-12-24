@@ -1,6 +1,7 @@
 import { VIEWS, PANE, initialState, meetsVersion, clean, record, rows, request, actionOptions, fail, publicValue, mcpDisplayName, setupKey, agentHandle, deployTarget,
   basename, SHARED_SETTINGS, SEARCH_FIELDS, viewSnapshot, activityEntry, publishedOperation, remoteOperations, allOperations, ACTIVITY_KEEP_MS, loginNotice, LOGIN_WARN_MS, signInWaiting, workerFailure, LAUNCHER, WINDOWS_LAUNCHER, runtimeChoice, chosenNode, runtimeProblem } from './model.mjs';
 import { renderPane, renderRecovery, renderLoginBand } from './view.mjs';
+import { heldChecklist } from './onboardingView.mjs';
 import { EMBLEM } from './branding.mjs';
 import { workspaceBinding } from './workspace.mjs';
 import { renderAgentIcon, renderAgentActivity, agentIconActivity } from './agentIcon.mjs';
@@ -511,6 +512,7 @@ function actionsFor($, state) {
     },
     tab: tab => selectTab($, state, tab),
     onboarding: (stepKey, action) => background(onboardingAction($, state, stepKey, action)),
+    askOnboarding: stepKey => background(askOnboarding($, state, stepKey)),
     refreshOnboarding: () => background(loadOnboarding($, state)),
     openCode: target => background(openCode($, state, target)),
     closeCode: () => { state.codeDetail = null; state.confirmation = null; syncDeploymentPolling($, state); update($); },
@@ -1368,6 +1370,7 @@ const ONBOARDING_ACTIONS = ['onboarding', 'onboarding-step', 'onboarding-link'];
 const ONBOARDING_TOOL = 'ms_onboarding';
 const ONBOARDING_TOOL_SPEC = { name: ONBOARDING_TOOL, description: clean('MainSequence onboarding: read-only. The person\'s onboarding checklist, the same one Command Center\'s Tutorial shows: '
   + 'its tutorials, and every step in order with its tutorial, title, repository, whether it is done or turned off, and where it is done (place command_center for Command Center, or harness for a step done here in the code assistant). '
+  + 'A harness step carries instructions, what to do here, and completedWhen, what completes it: follow them, and never make up a step\'s instructions. '
   + 'summary says how many are done and which step is next. The person marks, turns off, turns on or redoes a step in the MainSequence pane; never offer to do it for them.'),
   inputSchema: { type: 'object', properties: {}, additionalProperties: false } };
 const onboardingScope = state => ({ ...(state.fields.backend.trim() ? { backend: state.fields.backend.trim() } : {}), expectedAccount: signedInAccount(state) });
@@ -1415,6 +1418,19 @@ async function onboardingAction($, state, stepKey, action) {
     if (checklist && ticket === state.onboardingTicket) state.onboarding = { backend, account, checklist };
     if (result.status !== 'success') { $.ui.toast(clean(result.summary)); if (!checklist) void loadOnboarding($, state).catch(() => {}); }
   } finally { state.onboardingBusy = ''; state.onboardingLoading = false; update($); }
+}
+/**
+ * Ask Claude on a step done here: drafts the platform's instructions and what completes the step in Claude's input,
+ * for the person to read, change and send. A message the person is writing is kept.
+ */
+async function askOnboarding($, state, stepKey) {
+  const step = heldChecklist(state, signedInAccount(state))?.steps.find(item => item.key === stepKey);
+  if (!step?.instructions || state.closed) return;
+  const draft = await $.prompt.read();
+  if (draft.text.trim()) { $.ui.toast('Your message was kept. Clear Claude’s input to ask about this step.'); return; }
+  const filled = await $.prompt.fill({ text: [step.instructions, step.completedWhen].filter(Boolean).join(' '), mode: 'replace' });
+  if (!filled?.isFilled) { $.ui.toast('Claude Desktop could not fill its chat input. No message was sent.'); return; }
+  $.ui.toast('The step is in Claude’s input. Read it, then send it.');
 }
 async function onboardingTool($, state, e) {
   await toolsReady($, state);

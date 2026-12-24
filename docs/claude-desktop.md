@@ -115,7 +115,10 @@ no words of its own for them. A step done in Command Center has **Open in Comman
 when the Command Center URL is set in Settings; the step's actions follow, sent with
 `onboarding-step`, and the answer is the whole checklist and replaces the card. The other
 tutorials are folded under their done counts, and any other step opens on a press, with its
-own actions. When the platform sends a step this version
+own actions. A step's note is shown under its words. A step done here in Claude also shows the
+platform's instructions, what to do here, and what completes it, and leads with **Ask
+Claude**: it puts those words in Claude's input for you to read, change and send, and changes
+no step. A message you are already writing is kept. When the platform sends a step this version
 cannot read, the card says that a newer plugin is needed.
 The card is read when Home is shown, when the pane opens on Home, after a sign-in and on
 **Check again**, never on a timer. When a read fails, the card says why at the top, with
@@ -124,7 +127,9 @@ again. A person without an Organization has no checklist and no card.
 
 The model tool `ms_onboarding` is registered when the session starts. It reads the same
 checklist, with a summary of what is done and which step is next, and changes nothing:
-only the person changes a step, in the pane. It is denied while signed out.
+only the person changes a step, in the pane. For a step done here, the summary carries the
+platform's instructions and what completes the step, with its repository's name and UID, and
+Claude follows them rather than making steps up. It is denied while signed out.
 
 ## One MainSequence across sessions
 

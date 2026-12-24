@@ -2716,6 +2716,25 @@ test('Home shows every tutorial the platform sends, open at the step the person 
   assert.match(JSON.stringify(await f.pane()), /1 more step needs a newer MainSequence plugin/);
 });
 
+test('a step done here says what to do and what completes it, and Ask Claude drafts that in Claude’s input', async () => {
+  const steps = [{ key: 'run_migration_job', scope: 'user', place: 'harness', tutorial: 'own_project', status: 'todo', turned_off: false, completed_at: null, completed_how: null,
+    answer: null, repository_name: 'example-tutorial', repository_uid: 'repo-uid', title: 'Run the migration job', note: 'Do this in your code assistant, not here.',
+    instructions: 'Push example-tutorial and follow its migration job.', completed_when: 'Done when its migration job succeeded.' }];
+  const read = () => { const checklist = devtools.parseOnboardingChecklist({ steps }); return { ...success('onboarding', checklist), summary: devtools.onboardingSummary(checklist) }; };
+  const { register } = await load(); const f = onboardingFixture({ onboarding: read }); register(f.on);
+  await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
+  await f.pane(); await flush();
+  const tree = await f.pane();
+  assert.match(JSON.stringify(tree), /Run the migration job.*Do this in your code assistant, not here\..*Push example-tutorial and follow its migration job\..*Done when its migration job succeeded\./s);
+  // Asking is what the step needs, so it leads; marking it done by hand follows.
+  assert.equal(f.find(tree, 'tutorial-run_migration_job-ask').props.variant, 'primary');
+  assert.notEqual(f.find(tree, 'tutorial-run_migration_job-mark_done').props.variant, 'primary');
+  await f.press('tutorial-run_migration_job-ask'); await flush();
+  assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled),
+    [{ text: 'Push example-tutorial and follow its migration job. Done when its migration job succeeded.', mode: 'replace' }]);
+  assert.deepEqual(sent(f, 'onboarding-step'), [], 'asking changes no step');
+});
+
 test('the checklist offers no Command Center link without its URL, and a person without an Organization has no card', async () => {
   const { register } = await load(); const f = onboardingFixture(); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
