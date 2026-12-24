@@ -670,3 +670,43 @@ test('on Windows the launcher runs once in Windows PowerShell, and workers start
   }
   await ui.unmount();
 });
+
+test('Home shows the platform’s tutorials, open at the step the person is on, and changes a step', async ($, on) => {
+  const clock=mock.clock(on,{now:1000});mock.store(on);mock.env(on,{HOME:'/fixture/user'});
+  on('session.cwd',()=>({value:'/fixture/project'}));on('session.id',()=>({value:'native-tutorial-test'}));
+  on('session.version',()=>({value:{version:'2.1.295'}}));on('session.start',($,e)=>({cwd:e.cwd}));
+  on('ui.open',()=>({value:undefined}));on('ui.toast',()=>({value:undefined}));
+  on('command.register',()=>({value:{command:'ms'}}));on('tool.register',($,e)=>({value:{tool:`mcp__mainsequence__${e.name}`}}));
+  const requests=[]; let migrated=false;
+  const label=key=>key[0].toUpperCase()+key.slice(1).replaceAll('_',' ');
+  const checklist=()=>{
+    const rows=[['connect_cloud','platform_setup','done'],['install_metatables','projects','done'],['push_tutorial_repository','own_project','done'],['run_migration_job','own_project',migrated?'done':'todo'],['run_market_job','own_project','todo']];
+    const steps=rows.map(([key,tutorial,status],index)=>({key,tutorial,status,scope:'user',place:tutorial==='own_project'?'harness':'command_center',turnedOff:false,completedAt:null,completedHow:null,answer:null,description:null,
+      repositoryName:tutorial==='own_project'?'example-tutorial':null,number:index+1,title:label(key),label:label(status),scopeLabel:'User',placeLabel:tutorial==='own_project'?null:'Command center',
+      actions:status==='done'?[{action:'redo',label:'Redo'}]:[{action:'mark_done',label:'Mark done'},{action:'turn_off',label:'Turn off'}]}));
+    const tutorials=['platform_setup','projects','own_project'].map((key,index)=>{const own=steps.filter(step=>step.tutorial===key),done=own.filter(step=>step.status==='done').length;
+      return {key,title:label(key),number:index+1,stepKeys:own.map(step=>step.key),done,total:own.length,settled:done===own.length};});
+    return {steps,tutorials,done:steps.filter(step=>step.status==='done').length,total:5,currentStepKey:migrated?'run_market_job':'run_migration_job',currentTutorialKey:'own_project',settled:false,unreadable:0};
+  };
+  on('process.spawn',async function*($,e){
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
+    const envelope=JSON.parse(e.input),r=envelope.request.request;requests.push(r);let data={};
+    if(r.action==='workspace-preferences')data={backend:'https://fixture.example',baseDir:'/fixture/user/mainsequence'};
+    if(r.action==='auth-status')data={authenticated:true,username:'fixture@example.test'};
+    if(r.action==='onboarding-step')migrated=true;
+    if(r.action==='onboarding'||r.action==='onboarding-step')data=checklist();
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:r.action,status:'success',summary:'Fixture complete',data}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});await clock.settle();
+  const ui=await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});await clock.settle();
+  for(const text of ['Tutorial','3 of 5 done','3. Own project','Step 2 of 3','Run migration job','example-tutorial','Todo'])expect(await ui.find({type:'Text',text}),text).toBeDefined();
+  for(const key of ['toggle-tutorial-platform_setup','toggle-tutorial-projects','tutorial-show-push_tutorial_repository','tutorial-show-run_market_job'])expect(await ui.find({key}),key).toBeDefined();
+  expect(await ui.find({key:'tutorial-show-connect_cloud'})).toBeUndefined();
+  await ui.press({key:'toggle-tutorial-platform_setup'});
+  expect(await ui.find({key:'tutorial-show-connect_cloud'})).toBeDefined();
+  await ui.press({key:'tutorial-run_migration_job-mark_done'});await clock.settle();
+  expect(requests.filter(r=>r.action==='onboarding-step').map(r=>[r.stepKey,r.stepAction])).toEqual([['run_migration_job','mark_done']]);
+  expect(await ui.find({type:'Text',text:'Step 3 of 3'})).toBeDefined();
+  await ui.unmount();
+});
