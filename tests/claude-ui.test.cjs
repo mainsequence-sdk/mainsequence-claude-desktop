@@ -2706,6 +2706,10 @@ test('Home shows every tutorial the platform sends, open at the step the person 
   assert.match(JSON.stringify(tree), /– Explore project · Turned off/);
   await f.press('tutorial-explore_project-turn_on');
   assert.deepEqual(sent(f, 'onboarding-step').map(({ stepKey, stepAction }) => [stepKey, stepAction]), [['explore_project', 'turn_on']]);
+  // The platform's label for a step done here is shown as it is; the arrow is for steps done elsewhere.
+  steps = [at('run_migration_job', 'own_project', { ...own, title: 'Run the migration job', place_label: 'In your code assistant', status_label: 'To do' })];
+  await f.press('tutorial-refresh'); await flush();
+  assert.match(JSON.stringify(await f.pane()), /Step 1 of 1 · In your code assistant.*Run the migration job.*"To do"/s);
   // A step this version cannot read is named, and the card never says that everything is done.
   steps = [at('connect_cloud', 'platform_setup'), at('later', 'platform_setup', { status: null })];
   await f.press('tutorial-refresh'); await flush();

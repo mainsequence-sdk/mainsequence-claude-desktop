@@ -42,7 +42,7 @@ export function renderTutorial(p, state, actions, account) {
     const open = step.place === 'command_center' && commandCenter;
     const press = action => () => actions.onboarding(step.key, action);
     return column([
-      caption([position, step.placeLabel && `↗ ${step.placeLabel}`].filter(Boolean).join(' · '), { weight: 'semibold' }),
+      caption([position, step.placeLabel && (step.place === 'harness' ? step.placeLabel : `↗ ${step.placeLabel}`)].filter(Boolean).join(' · '), { weight: 'semibold' }),
       row(`tutorial-step-${step.key}`, [title(step.title), step.description && caption(step.description), step.repositoryName && caption(step.repositoryName)],
         [badge(step.label, step.turnedOff ? undefined : KIND[step.status])]),
       buttons([
