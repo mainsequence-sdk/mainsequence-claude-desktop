@@ -20,8 +20,9 @@ const mark = step => step.turnedOff ? '–' : { done: '✓', failed: '!', in_pro
 /**
  * The platform's onboarding checklist on Home, as the platform sends it: its tutorials, their steps, and the step the
  * person is on. The tutorial of the current step (the first neither done nor turned off) shows its steps, one line each,
- * with the current one open: "Step N of M" of that tutorial, where it is done, its words, its repository, its status and
- * the person's buttons. The other tutorials stay folded under their done counts, and any other step opens on a press, so
+ * with the current one open: "Step N of M" of that tutorial, where it is done, its words, its repository, its note, its
+ * status and the person's buttons. A step done here in the code assistant also says what to do and what completes it, in
+ * the platform's words, with Ask Claude, which drafts that request in Claude's input for the person to send. The other tutorials stay folded under their done counts, and any other step opens on a press, so
  * a done step can be redone and a turned-off one turned on. Every title, status, place and
  * action is the platform's, or its own key made readable: the card has no words of its own for them. Steps
  * this version cannot read are named, never passed over. A read that failed says why at the top, above the checklist
@@ -40,15 +41,20 @@ export function renderTutorial(p, state, actions, account) {
 
   const details = (step, position, lead) => {
     const open = step.place === 'command_center' && commandCenter;
+    const ask = step.place === 'harness' && !settledStep(step) && step.instructions;
     const press = action => () => actions.onboarding(step.key, action);
     return column([
       caption([position, step.placeLabel && (step.place === 'harness' ? step.placeLabel : `↗ ${step.placeLabel}`)].filter(Boolean).join(' · '), { weight: 'semibold' }),
       row(`tutorial-step-${step.key}`, [title(step.title), step.description && caption(step.description), step.repositoryName && caption(step.repositoryName)],
         [badge(step.label, step.turnedOff ? undefined : KIND[step.status])]),
+      step.note && caption(step.note),
+      step.place === 'harness' && step.instructions && caption(step.instructions),
+      step.place === 'harness' && step.completedWhen && caption(step.completedWhen, { dim: true }),
       buttons([
         open && button(`tutorial-${step.key}-open`, 'Open in Command Center', press('open_command_center'), { primary: lead, plain: !lead, available: !busy }),
+        ask && button(`tutorial-${step.key}-ask`, 'Ask Claude', () => actions.askOnboarding(step.key), { primary: lead, plain: !lead, available: !busy }),
         ...(Array.isArray(step.actions) ? step.actions : []).map((item, index) => {
-          const { action, label } = record(item), first = lead && !open && index === 0;
+          const { action, label } = record(item), first = lead && !open && !ask && index === 0;
           return button(`tutorial-${step.key}-${action}`, label, press(action), { primary: first, plain: !first, dim: !first, available: !busy });
         }),
       ]),

@@ -109,8 +109,9 @@ section and Activity are the same in every session, whichever project it is in. 
   and **Update SDK** when one is available; and the last three operations of every session.
   Once you are signed in, a **Tutorial** card shows the platform's tutorials and the step you
   are on: the steps of its tutorial with that one open, where it is done, its repository,
-  **Open in Command Center** and the step's own actions. The other tutorials are
-  folded under their done counts. Claude can read the whole checklist with `ms_onboarding`.
+  **Open in Command Center** and the step's own actions. A step done here in Claude says
+  what to do and what completes it, and **Ask Claude** puts that request in Claude's input
+  for you to send. The other tutorials are folded under their done counts. Claude can read the whole checklist with `ms_onboarding`.
 - **Code.** The session folder, every repository of your account (marked **Local** when a
   canonical checkout exists) and other local copies under the repositories folder. **Set
   up** clones a repository into `<folder>/<organization>/projects/<name>-<uid>` with its
