@@ -798,7 +798,7 @@ test('startup reads existing MainSequence session without saving or rotating cre
   assert.equal(f.find(tree,'field-backend').props.value,'https://saved.example');
   assert.equal(f.find(tree,'field-baseDir').props.value,'/existing/repos');
   assert.equal(f.calls.some(savedValue),false);
-  // Home, drawn once, reads the onboarding checklist once.
+  // The step card reads the onboarding checklist once at startup.
   assert.deepEqual(f.calls.filter(c=>c.request).map(c=>c.request.request.action),['plugin-version','workspace-preferences','auth-status','onboarding']);
   assert.equal(f.calls.find(c=>c.request?.request.action==='auth-status').request.request.check,false);
 });
@@ -2864,16 +2864,17 @@ function onboardingFixture({ saved, onboarding = () => onboardingRead('onboardin
 }
 const sent = (f, action) => f.calls.filter(call => call.request?.request.action === action).map(call => call.request.request);
 
-test('Home opens the current onboarding step, where it is done, and the person changes it there', async () => {
+test('Tutorials opens the current onboarding step, where it is done, and the person changes it there', async () => {
   const { register } = await load(); const f = onboardingFixture({ saved: { commandCenterUrl: 'https://cc.example' } }); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
-  await f.pane(); await flush();
+  await f.press('tab-Tutorials'); await flush();
   const text = JSON.stringify(await f.pane());
-  assert.match(text, /Tutorial.*1 of 2 done.*Step 2 of 2 · ↗ Command center.*Connect cloud.*"Todo"/s);
+  assert.match(text, /"Tutorials".*1 of 2 done.*Step 2 of 2 · ↗ Command center.*Connect cloud.*"Todo"/s);
   // The done step is one line, not open.
   assert.match(text, /✓ Connect code assistant/);
   // The checklist is read as the signed-in account; it needs no environment.
-  assert.deepEqual(sent(f, 'onboarding'), [{ action: 'onboarding', backend: 'https://api.main-sequence.app', expectedAccount: 'fixture-user' }]);
+  assert.deepEqual(sent(f, 'onboarding'), Array(2).fill({ action: 'onboarding', backend: 'https://api.main-sequence.app', expectedAccount: 'fixture-user' }), 'at startup for the step card, and as the section opens');
+  await f.press('tab-Home'); assert.doesNotMatch(JSON.stringify(await f.pane()), /Connect cloud|of 2 done/, 'Home has no tutorial'); await f.press('tab-Tutorials'); await flush();
   assert.equal(f.find(await f.pane(), 'tutorial-step-connect_code_assistant'), undefined);
   assert.equal(f.find(await f.pane(), 'tutorial-connect_code_assistant-redo'), undefined);
   assert.equal(f.find(await f.pane(), 'tutorial-connect_cloud-open').props.variant, 'primary', 'the step leads with Command Center');
@@ -2891,13 +2892,13 @@ test('Home opens the current onboarding step, where it is done, and the person c
   assert.equal(sent(f, 'onboarding-link').length, 2);
   // Nothing in Activity: the checklist is not an operation.
   await f.press('tab-Activity'); assert.doesNotMatch(JSON.stringify(await f.pane()), /onboarding/i);
-  // Back on Home it is read again, and only then: no timer re-reads it.
-  const reads = sent(f, 'onboarding').length; await f.press('tab-Home'); await flush();
+  // Back on Tutorials it is read again, and only then: no timer re-reads it.
+  const reads = sent(f, 'onboarding').length; await f.press('tab-Home'); await f.press('tab-Tutorials'); await flush();
   assert.equal(sent(f, 'onboarding').length, reads + 1);
   await f.press('tutorial-refresh'); assert.equal(sent(f, 'onboarding').length, reads + 2);
 });
 
-test('Home shows every tutorial the platform sends, open at the step the person is on, also one the plugin has never heard of', async () => {
+test('Tutorials shows every tutorial the platform sends, open at the step the person is on, also one the plugin has never heard of', async () => {
   const at = (key, tutorial, extra = {}) => ({ key, scope: 'user', place: 'command_center', tutorial, status: 'done', turned_off: false, completed_at: null, completed_how: null, answer: null, repository_name: null, ...extra });
   const own = { place: 'harness', status: 'todo', repository_name: 'example-tutorial' };
   let steps = [at('connect_code_assistant', 'platform_setup'), at('connect_cloud', 'platform_setup'), at('install_metatables', 'projects'), at('explore_project', 'projects', { status: 'todo', turned_off: true }),
@@ -2905,7 +2906,7 @@ test('Home shows every tutorial the platform sends, open at the step the person 
   const read = () => { const checklist = devtools.parseOnboardingChecklist({ steps }); return { ...success('onboarding', checklist), summary: devtools.onboardingSummary(checklist) }; };
   const { register } = await load(); const f = onboardingFixture({ onboarding: read, saved: { commandCenterUrl: 'https://cc.example' } }); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
-  await f.pane(); await flush();
+  await f.press('tab-Tutorials'); await flush();
   let tree = await f.pane(); const text = JSON.stringify(tree);
   assert.match(text, /4 of 6 done.*1\. Platform setup · 2 of 2 done.*2\. Projects · 1 of 1 done.*3\. Own project.*1 of 3 done.*✓ Push tutorial repository.*Step 2 of 3.*Run migration job.*example-tutorial.*"Todo".*○ A future step/s);
   assert.doesNotMatch(text, /Command center|Harness/i);
@@ -2935,9 +2936,10 @@ test('a step done here says what to do and what completes it, and Ask Claude dra
   const read = () => { const checklist = devtools.parseOnboardingChecklist({ steps }); return { ...success('onboarding', checklist), summary: devtools.onboardingSummary(checklist) }; };
   const { register } = await load(); const f = onboardingFixture({ onboarding: read }); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
-  await f.pane(); await flush();
+  await f.press('tab-Tutorials'); await flush();
   const tree = await f.pane();
-  assert.match(JSON.stringify(tree), /Run the migration job.*Do this in your code assistant, not here\..*Push example-tutorial and follow its migration job\..*Done when its migration job succeeded\./s);
+  assert.match(JSON.stringify(tree), /Run the migration job.*Push example-tutorial and follow its migration job\..*Done when its migration job succeeded\./s);
+  assert.doesNotMatch(JSON.stringify(tree), /not here/, 'the note sends the person to where they already are');
   // Asking is what the step needs, so it leads; marking it done by hand follows.
   assert.equal(f.find(tree, 'tutorial-run_migration_job-ask').props.variant, 'primary');
   assert.notEqual(f.find(tree, 'tutorial-run_migration_job-mark_done').props.variant, 'primary');
@@ -2950,14 +2952,15 @@ test('a step done here says what to do and what completes it, and Ask Claude dra
 test('the checklist offers no Command Center link without its URL, and a person without an Organization has no card', async () => {
   const { register } = await load(); const f = onboardingFixture(); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
-  await f.pane(); await flush();
+  await f.press('tab-Tutorials'); await flush();
   const tree = await f.pane();
   assert.ok(f.find(tree, 'tutorial-step-connect_cloud')); assert.equal(f.find(tree, 'tutorial-connect_cloud-open'), undefined);
   assert.equal(f.find(tree, 'tutorial-connect_cloud-mark_done').props.variant, 'primary');
   const g = onboardingFixture({ onboarding: () => ({ schemaVersion: 1, action: 'onboarding', status: 'failure', summary: 'Onboarding requires a user organization.', error: { code: 'FORBIDDEN', message: 'Onboarding requires a user organization.' } }) });
   register(g.on); await g.emit('session.start', { surface: 'desktop' }); for (const timer of g.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
-  await g.pane(); await flush();
-  assert.equal(sent(g, 'onboarding').length, 1); assert.doesNotMatch(JSON.stringify(await g.pane()), /Tutorial/);
+  await g.press('tab-Tutorials'); await flush();
+  assert.match(JSON.stringify(await g.pane()), /MainSequence has no tutorials for this account\./);
+  assert.equal(await g.emit('ui.render', { component: 'AbovePrompt', surface: 'desktop', props: {} }) && g.find(await g.emit('ui.render', { component: 'AbovePrompt', surface: 'desktop', props: {} }), 'mainsequence-tutorial-card'), undefined);
 });
 
 test('a failed read says why in the card, with Check again, above the step last read', async () => {
@@ -2966,9 +2969,9 @@ test('a failed read says why in the card, with Check again, above the step last 
   let answer = failed;
   const f = onboardingFixture({ onboarding: () => answer() }); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
-  await f.pane(); await flush();
+  await f.press('tab-Tutorials'); await flush();
   let tree = await f.pane();
-  assert.match(JSON.stringify(tree), /"Tutorial".*! Your onboarding checklist could not be read\. The backend returned HTTP 500 for POST \/auth\/token\/refresh\/\./s);
+  assert.match(JSON.stringify(tree), /"Tutorials".*! Your onboarding checklist could not be read\. The backend returned HTTP 500 for POST \/auth\/token\/refresh\/\./s);
   assert.ok(f.find(tree, 'tutorial-refresh'), 'the card offers Check again');
   assert.equal(f.find(tree, 'tutorial-step-connect_cloud'), undefined, 'there is no checklist to show yet');
   // Check again reads it again, and the checklist replaces the failure.
@@ -2983,11 +2986,73 @@ test('a failed read says why in the card, with Check again, above the step last 
   // The answer to a step press is the checklist: the failure goes.
   await f.press('tutorial-connect_cloud-mark_done'); await flush();
   assert.doesNotMatch(JSON.stringify(await f.pane()), /could not be read/);
-  // A person who has lost their Organization has no card, not an error.
+  // A person who has lost their Organization has no tutorials, not an error.
   answer = () => ({ schemaVersion: 1, action: 'onboarding', status: 'failure', summary: 'Onboarding requires a user organization.', error: { code: 'FORBIDDEN', message: 'Onboarding requires a user organization.' } });
   await f.press('tutorial-refresh'); await flush();
-  assert.doesNotMatch(JSON.stringify(await f.pane()), /Tutorial/);
+  assert.match(JSON.stringify(await f.pane()), /has no tutorials for this account/); assert.doesNotMatch(JSON.stringify(await f.pane()), /could not be read/);
 });
+
+const cardSteps = ({ done = [] } = {}) => ['create_repository', 'run_migration_job', 'run_market_job'].map((key, index) => ({ key, scope: 'user', place: index ? 'harness' : 'command_center', tutorial: 'own_project',
+  status: done.includes(key) ? 'done' : 'todo', turned_off: false, completed_at: null, completed_how: null, answer: null, title: `Title of ${key}`, description: `About ${key}`, note: `Note on ${key}`,
+  ...(index ? { instructions: `How to ${key}.`, completed_when: `Done when ${key}.` } : {}) }));
+const cardRead = (action, options) => { const checklist = devtools.parseOnboardingChecklist({ steps: cardSteps(options) }); return { ...success(action, checklist), summary: devtools.onboardingSummary(checklist) }; };
+async function cardSession({ stores, hostSessionId, answer }) {
+  const { register } = await load();
+  const f = fixture({ stores, hostSessionId, respond: ({ request: { action } }) => action === 'auth-status' ? success(action, { authenticated: true, username: 'fixture-user' })
+    : ['onboarding', 'onboarding-step'].includes(action) ? answer(action) : success(action, {}) });
+  register(f.on); await f.emit('session.start', { surface: 'desktop' }); await f.fire(0); await flush();
+  f.band = async (props = {}) => { const tree = await f.emit('ui.render', { component: 'AbovePrompt', surface: 'desktop', props }); await flush(); return tree; };
+  f.footer = async () => { const tree = await f.emit('ui.render', { component: 'SessionMode', surface: 'desktop', props: { modes: [] } }); await flush(); return tree; };
+  f.pressIn = async (tree, key) => { const button = f.find(tree, key); assert.ok(button, `Missing ${key}`); button.props.onPress(); await flush(); };
+  return f;
+}
+
+test('the "?" opens the active tutorial step above the composer with the pane closed, and Minimize folds it into its name', async () => {
+  let done = ['create_repository']; const stores = new Map();
+  const f = await cardSession({ stores, answer: action => cardRead(action, { done }) });
+  assert.equal(f.calls.some(call => call.pane), false, 'the pane is closed');
+  let band = await f.band();
+  assert.match(JSON.stringify(band), /\? 1\. Own project · Step 2 of 3.*Title of run_migration_job.*About run_migration_job.*How to run_migration_job\..*Done when run_migration_job\./s);
+  assert.doesNotMatch(JSON.stringify(band), /Note on run_migration_job/);
+  assert.equal(f.find(await f.footer(), 'mainsequence-tutorial').props.label, '?'); assert.equal(f.find(await f.footer(), 'mainsequence-tutorial').props.variant, 'primary');
+  // The arrows page through the tutorial; its first step has none before it.
+  await f.pressIn(band, 'tutorial-card-previous'); band = await f.band();
+  assert.match(JSON.stringify(band), /Step 1 of 3.*Title of create_repository.*Note on create_repository/s); assert.equal(f.find(band, 'tutorial-card-previous').props.disabled, true);
+  await f.pressIn(band, 'tutorial-card-next'); band = await f.band();
+  await f.pressIn(band, 'tutorial-card-run_migration_job-ask');
+  assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled.text), ['How to run_migration_job. Done when run_migration_job.']);
+  // A survey has the band to itself.
+  assert.equal(f.find(await f.band({ hasSurvey: true }), 'mainsequence-tutorial-card'), undefined);
+  await f.pressIn(band, 'tutorial-card-minimize');
+  assert.equal(f.find(await f.band(), 'mainsequence-tutorial-card'), undefined);
+  assert.equal(f.find(await f.footer(), 'mainsequence-tutorial').props.label, '? Title of run_migration_job');
+  await f.pressIn(await f.footer(), 'mainsequence-tutorial'); assert.ok(f.find(await f.band(), 'mainsequence-tutorial-card'));
+  await f.pressIn(await f.band(), 'tutorial-card-all');
+  assert.ok(f.calls.some(call => call.pane?.id === 'mainsequence')); assert.ok(f.find(await f.pane(), 'tutorial-step-run_migration_job'), 'the Tutorials section');
+  // Claude did the step: once it stops working the platform is asked, and the card moves on.
+  done = ['create_repository', 'run_migration_job']; f.now += 60_000;
+  const reads = sent(f, 'onboarding').length; await f.band({ isWorking: true }); assert.equal(sent(f, 'onboarding').length, reads);
+  await f.band({ isWorking: false }); assert.equal(sent(f, 'onboarding').length, reads + 1);
+  assert.match(JSON.stringify(await f.band()), /Step 3 of 3.*Title of run_market_job/s); assert.equal(sent(f, 'onboarding').length, reads + 1);
+  // Every step settled: the card goes and a quiet "?" opens the section.
+  done = ['create_repository', 'run_migration_job', 'run_market_job'];
+  await f.pressIn(await f.band(), 'tutorial-card-run_market_job-mark_done');
+  assert.equal(f.find(await f.band(), 'mainsequence-tutorial-card'), undefined);
+  const mark = f.find(await f.footer(), 'mainsequence-tutorial'); assert.equal(mark.props.label, '?'); assert.equal(mark.props.variant, undefined);
+});
+
+test('sessions share the checklist and the minimized card without asking the platform again', async () => {
+  let done = ['create_repository']; const stores = new Map(), answer = action => cardRead(action, { done });
+  const a = await cardSession({ stores, hostSessionId: 'session-a', answer }), b = await cardSession({ stores, hostSessionId: 'session-b', answer });
+  assert.equal(sent(a, 'onboarding').length, 1); assert.equal(sent(b, 'onboarding').length, 0, 'read moments ago by another session');
+  assert.ok(f_has(b, await b.band()));
+  done = ['create_repository', 'run_migration_job']; a.now += 5000; await a.pressIn(await a.band(), 'tutorial-card-run_migration_job-mark_done');
+  b.now += 60_000; await b.footer(); assert.match(JSON.stringify(await b.band()), /Title of run_market_job/);
+  await a.pressIn(await a.band(), 'tutorial-card-minimize'); b.now += 60_000; await b.footer();
+  assert.equal(f_has(b, await b.band()), false); assert.equal(sent(b, 'onboarding').length, 0);
+  const c = await cardSession({ stores, hostSessionId: 'session-c', answer }); assert.equal(f_has(c, await c.band()), false, 'a new session keeps it minimized');
+});
+const f_has = (f, tree) => !!f.find(tree, 'mainsequence-tutorial-card');
 
 test('ms_onboarding gives the model the checklist to read and nothing to change', async () => {
   const { register } = await load(); const f = onboardingFixture(); register(f.on);

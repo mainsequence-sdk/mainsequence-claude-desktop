@@ -1,7 +1,7 @@
 # MainSequence for Claude Desktop Code
 
-MainSequence provides a native pane in local Claude Desktop Code sessions. The layout is a status header plus six sections with one active selection:
-**Home, Code, Projects, Agents, Tools, Releases**. The header shows the account, the organization
+MainSequence provides a native pane in local Claude Desktop Code sessions. The layout is a status header plus seven sections with one active selection:
+**Home, Code, Projects, Agents, Tools, Releases, Tutorials**. The header shows the account, the organization
 environment, a running-operations counter that opens **Activity**, and **Settings**.
 There is no Accounts page, rotation configuration or launcher strip above the chat.
 The MainSequence emblem
@@ -105,30 +105,43 @@ is the one part of the pane that differs between Code sessions. **Recent** shows
 the last three operations of every session. Nothing is spawned on startup beyond the existing
 preference and session reads.
 
-Once you are signed in, a **Tutorial** card shows your onboarding checklist, read through
-devtools' `onboarding` action as the signed-in account: every tutorial and step the platform
-sends, in its order and with its words; one sent without a title is named by its key. The
-current step is the first that is neither done nor turned off. Its tutorial shows its steps,
-one line each, with the current one open: **Step N of M** of that tutorial, where it is done
-(nothing for a step done here in Claude), its words, its repository and its status. Every
-title, status, place and action is the platform's, or its own key made readable: the card has
-no words of its own for them. A step done in Command Center has **Open in Command Center**,
-when the Command Center URL is set in Settings; the step's actions follow, sent with
-`onboarding-step`, and the answer is the whole checklist and replaces the card. The other
-tutorials are folded under their done counts, and any other step opens on a press, with its
-own actions. A step's note is shown under its words. A step done here in Claude also shows the
-platform's instructions, what to do here, and what completes it, and leads with **Ask
-Claude**: it puts those words in Claude's input for you to read, change and send, and changes
-no step. A message you are already writing is kept. When the platform sends a step this version
-cannot read, the card says that a newer plugin is needed.
-The card is read when Home is shown, when the pane opens on Home, after a sign-in and on
-**Check again**, never on a timer. When a read fails, the card says why at the top, with
-the backend's answer, above the checklist last read if there is one; **Check again** reads it
-again. A person without an Organization has no checklist and no card.
+## Tutorials
+
+**Tutorials** shows your onboarding checklist, read through devtools' `onboarding` action as the
+signed-in account: every tutorial and step the platform sends, in its order and with its words;
+one sent without a title is named by its key. The current step is the first that is neither done
+nor turned off. Its tutorial shows its steps, one line each, with the current one open: **Step N
+of M** of that tutorial, where it is done, its words, what it unlocks, its repository and its
+status, under the tutorial's introduction for its first step. Every title, status, place and
+action is the platform's, or its own key made readable: the section has no words of its own for
+them. A step done in Command Center has **Open in Command Center**, when the Command Center URL
+is set in Settings; the step's actions follow, sent with `onboarding-step`, and the answer is the
+whole checklist and replaces the one shown. The other tutorials are folded under their done
+counts, and any other step opens on a press, with its own actions. A step done here in Claude
+shows the platform's instructions, what to do here, and what completes it, in place of its note,
+which sends you to the code assistant you are already in. It leads with **Ask Claude**: it puts
+those words in Claude's input for you to read, change and send, and changes no step. A message you
+are already writing is kept. When the platform sends a step this version cannot read, the section
+says that a newer plugin is needed.
+
+The **?** beside **MainSequence** in the session footer works as the one in Command Center. It
+opens the step you are on in a card above the composer, in every session and with the pane closed:
+the same words and actions, arrows that page through the step's tutorial, and **All tutorials**,
+which opens the section. The card is open until you press **Minimize**, which folds it into the
+**?** in every session; the **?** then names the step, and opens the card again. Once every step is
+done or turned off there is no card, and the **?** opens the section. The card leaves its place to a
+survey and to an agent conversation.
+
+The checklist is read when a session starts, unless another session read it within five minutes,
+when the section or the card opens, after a sign-in, on **Check again**, and, while a step done here
+is shown, when Claude stops working. There is no timer. Sessions share what they read, and the card
+follows the platform to the next step. When a read fails, the section says why at the top, with the
+backend's answer, above the checklist last read if there is one. A person without an Organization
+has no tutorials and no **?**.
 
 The model tool `ms_onboarding` is registered when the session starts. It reads the same
 checklist, with a summary of what is done and which step is next, and changes nothing:
-only the person changes a step, in the pane. For a step done here, the summary carries the
+only the person changes a step, in the pane or on its card. For a step done here, the summary carries the
 platform's instructions and what completes the step, with its repository's name and UID, and
 Claude follows them rather than making steps up. It is denied while signed out.
 
@@ -540,7 +553,7 @@ conversation through Claude, task polling, local continuity and uncertain reques
 | Dependency install and sync | Python installation uses `uv sync`; frontend installation uses `npm ci`. Dependency-only synchronization uses the project-local SDK. Mutating operations use repository locks and cancellation. |
 | SDK status and supported updates | Existing SDK contracts; no invented Python update support. |
 | SDK skills and instructions | Python instruction updates, frontend skill installation with a preview, and shared skills synchronization with MCP skills enabled for this host. User instructions remain governed by the SDK's merge behavior. |
-| Onboarding checklist | The Tutorial card on Home and the read-only `ms_onboarding` tool: devtools' `onboarding`, `onboarding-step` and `onboarding-link` as the signed-in account; no environment needed. |
+| Onboarding checklist | The Tutorials section, the **?** and its step card, and the read-only `ms_onboarding` tool: devtools' `onboarding`, `onboarding-step` and `onboarding-link` as the signed-in account; no environment needed. |
 | MainSequence Projects | Environment-scoped project search, pagination and member branches; exact repository/branch links; repeatable local project setup and native Claude folder link. |
 | Open folder | Reveals the selected directory in the OS folder viewer. Selecting an action target does not silently change the Code session's working directory. |
 | Signed terminal | Represented in the UI and capability model. The current adapter has no supported native terminal-opening callback; it reports unavailable. |

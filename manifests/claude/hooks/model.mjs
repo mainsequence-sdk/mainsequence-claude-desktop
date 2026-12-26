@@ -1,5 +1,5 @@
 export const PANE = 'mainsequence';
-export const TABS = ['Home', 'Code', 'Projects', 'Agents', 'Tools', 'Releases'];
+export const TABS = ['Home', 'Code', 'Projects', 'Agents', 'Tools', 'Releases', 'Tutorials'];
 export const VIEWS = [...TABS, 'Settings', 'Activity'];
 export const basename = value => String(value || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || String(value || '');
 export const clean = value => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '').slice(0, 16000);
@@ -97,7 +97,7 @@ export function loginNotice(auth, now) {
   return { kind, at, key: `${kind}:${at}`, when: loginWhen(at, now) };
 }
 export function initialState(options = {}) {
-  return { tab: 'Home', expanded: {}, onboarding: null, onboardingRead: null, onboardingLoading: false, onboardingBusy: '', onboardingTicket: 0, initPromise: null, runtimeChoice: null, runtimeProblem: '', runtimeNotice: '', runtimePromise: null, toolRefresh: null, mcpNames: {}, booting: null, booted: false, paneFault: null, selectPages: {}, codeDetail: null, codeFilter: 'all', toolsView: 'list', projectListView: false, homeStatusRequested: false, contextRevision: 0, initializing: false, repositoriesLoading: false, cwd: '', sessionId: '', ready: false, problem: '', version: '', closed: false,
+  return { tab: 'Home', expanded: {}, onboarding: null, onboardingRead: null, onboardingLoading: false, onboardingBusy: '', onboardingTicket: 0, tutorialMinimized: false, tutorialStep: '', claudeWorking: false, initPromise: null, runtimeChoice: null, runtimeProblem: '', runtimeNotice: '', runtimePromise: null, toolRefresh: null, mcpNames: {}, booting: null, booted: false, paneFault: null, selectPages: {}, codeDetail: null, codeFilter: 'all', toolsView: 'list', projectListView: false, homeStatusRequested: false, contextRevision: 0, initializing: false, repositoriesLoading: false, cwd: '', sessionId: '', ready: false, problem: '', version: '', closed: false,
     // Shared with the other sessions through the plugin store: the JSON each key last held here, and the writers' timers.
     shared: { settings: '', environments: '', view: '', signals: null }, remoteOperations: [], syncing: null, syncedAt: 0, syncTimer: null,
     settingsTimer: null, viewTimer: null, activityTimer: null, activityHeartbeat: null, activityPublished: false,

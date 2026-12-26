@@ -1,8 +1,8 @@
 import { VIEWS, PANE, initialState, meetsVersion, clean, record, rows, request, actionOptions, fail, publicValue, mcpDisplayName, setupKey, agentHandle, deployTarget,
   basename, SHARED_SETTINGS, SEARCH_FIELDS, viewSnapshot, activityEntry, publishedOperation, remoteOperations, allOperations, ACTIVITY_KEEP_MS, loginNotice, LOGIN_WARN_MS, signInWaiting, workerFailure, LAUNCHER, WINDOWS_LAUNCHER, runtimeChoice, chosenNode, runtimeProblem,
   repositoryForPath, localPathFor, registeredBranches, cloneDestination, sameUid } from './model.mjs';
-import { renderPane, renderRecovery, renderLoginBand } from './view.mjs';
-import { heldChecklist } from './onboardingView.mjs';
+import { renderPane, renderRecovery, renderLoginBand, renderTutorialBand } from './view.mjs';
+import { heldChecklist, currentStep, renderTutorialMark } from './onboardingView.mjs';
 import { EMBLEM } from './branding.mjs';
 import { workspaceBinding } from './workspace.mjs';
 import { renderAgentIcon, renderAgentActivity, agentIconActivity } from './agentIcon.mjs';
@@ -42,7 +42,7 @@ async function openPane($, state) {
   if (!state.booted) await ensureBoot($, state, { surface: 'desktop' });
   syncSharedPolling($, state); void syncShared($, state, true);
   if (state.booted && !state.initializing) void readSharedFolder($, state).catch(() => {});
-  if (state.booted && !state.initializing && state.tab === 'Home') void loadOnboarding($, state).catch(() => {});
+  if (state.tab === 'Tutorials') refreshTutorial($, state);
   if (state.pluginCheckedAt && await $.clock.now() - state.pluginCheckedAt > PLUGIN_RECHECK_MS) void checkPlugin($, state).catch(() => {});
 }
 
@@ -263,7 +263,7 @@ async function runDev($, state, action, extra = {}) {
   }
   // Signing in again brings back the environment the sessions share.
   if (result.status === 'success' && action === 'login' && !state.closed && revision === state.contextRevision) await loadEnvironments($, state);
-  if (result.status === 'success' && action === 'login' && !state.closed && state.tab === 'Home') void loadOnboarding($, state).catch(() => {});
+  if (result.status === 'success' && action === 'login') refreshTutorial($, state);
   if (result.status === 'success' && !extra.dryRun && ['sync', 'install', 'update-sdk', 'update-agents', 'install-skills', 'skills-sync', 'env-cleanup'].includes(action)) {
     await execute($, state, devRequest(state, 'status'), true);
     if (action === 'update-sdk' || action === 'install') await execute($, state, devRequest(state, 'sdk-status'), true);
@@ -514,7 +514,7 @@ function loadTab($, state) {
   if (tab === 'Projects' && state.fields.mcpEnvironment && !state.projectPage) background(loadOrganizationProjects($, state));
   if (tab === 'Code' && !state.results['devtools.repositories'] && !state.repositoriesLoading) background(loadRepositories($, state));
   if (tab === 'Home' || tab === 'Code') background(ensureLatestDeployments($, state));
-  if (tab === 'Home' && state.paneOpen) background(loadOnboarding($, state));
+  if (tab === 'Tutorials' && !state.initializing) refreshTutorial($, state);
   if (tab === 'Releases' && state.fields.mcpEnvironment && !state.releases && !state.releasesLoading) background(loadReleases($, state));
 }
 
@@ -560,6 +560,14 @@ function actionsFor($, state) {
     onboarding: (stepKey, action) => background(onboardingAction($, state, stepKey, action)),
     askOnboarding: stepKey => background(askOnboarding($, state, stepKey)),
     refreshOnboarding: () => background(loadOnboarding($, state)),
+    tutorialMark: () => {
+      if (!currentStep(heldChecklist(state, signedInAccount(state)))) { actions.openTutorials(); return; }
+      background(minimizeTutorial($, state, !state.tutorialMinimized));
+      if (!state.tutorialMinimized) refreshTutorial($, state);
+    },
+    minimizeTutorial: () => background(minimizeTutorial($, state, true)),
+    tutorialStep: key => { if (key) { state.tutorialStep = key; update($); } },
+    openTutorials: () => { selectTab($, state, 'Tutorials'); background(openPane($, state)); },
     openCode: target => background(openCode($, state, target)),
     openFolder: expected => background(openFolder($, state, expected)),
     closeCode: () => { state.codeDetail = null; state.confirmation = null; syncDeploymentPolling($, state); update($); },
@@ -808,7 +816,11 @@ async function applyShared($, state, now) {
     }
   }
   if (state.closed) return;
-  if (backendChanged) { await execute($, state, devRequest(state, 'auth-status', { check: false }), true); loadTab($, state); }
+  if (backendChanged) { await execute($, state, devRequest(state, 'auth-status', { check: false }), true); if (state.tab !== 'Tutorials') refreshTutorial($, state); loadTab($, state); }
+  // The checklist another session read or changed, and whether the step card is minimized: neither asks the backend again.
+  if (adoptOnboarding(state, await $.store.get('onboarding'))) redraw = true;
+  const minimized = record(await $.store.get('tutorial-card')).minimized === true;
+  if (minimized !== state.tutorialMinimized) { state.tutorialMinimized = minimized; redraw = true; }
   // The environment of the backend. A load in flight picks the new selection up when it answers.
   const selections = record(await $.store.get('mcp-environments')), selectionsJson = JSON.stringify(selections);
   if ((selectionsJson !== state.shared.environments || backendChanged) && !state.closed) {
@@ -945,6 +957,7 @@ async function boot($, state, e) {
   state.localFolders = record(await $.store.get('repository-folders'));
   for (const key of SHARED_SETTINGS) if (typeof saved[key] === 'string' && saved[key].trim()) state.fields[key] = saved[key];
   // The section the other sessions show; its details follow once startup has the environment.
+  state.tutorialMinimized = record(await $.store.get('tutorial-card')).minimized === true;
   const view = record(await $.store.get('pane-view'));
   if (VIEWS.includes(view.tab)) state.tab = view.tab;
   if (state.ready) await $.tool.register(ONBOARDING_TOOL_SPEC);
@@ -1004,6 +1017,8 @@ async function initializeWorkspace($, state) {
     if (!keyringLocked(state) && record(auth.data).authenticated !== false && (['Projects', 'Tools', 'Agents'].includes(state.tab) || state.environmentSelections[state.fields.backend]) && !state.results['devtools.mcp-environments']) await loadEnvironments($, state);
   } finally { state.initializing = false; state.preferencesLoading = false; update($); }
   await syncShared($, state, true);
+  // Every session shows the step the person is on; one that another session just read is not read again.
+  if (state.tab !== 'Tutorials' && !(state.onboarding?.at && await $.clock.now() - state.onboarding.at < ONBOARDING_FRESH_MS)) refreshTutorial($, state);
   loadTab($, state);
 }
 
@@ -1243,7 +1258,7 @@ export function register(on, options = {}) {
             void openPane($, state).catch(() => {
               $.ui.toast('MainSequence could not open. Try /ms or reload the plugin.');
             });
-          } })] })].filter(Boolean) });
+          } }), renderTutorialMark(ui, state, actionsFor($, state), signedInAccount(state))].filter(Boolean) })].filter(Boolean) });
   });
   // SessionMode is flattened into a narrow text slot by Desktop. Use the native
   // composer band for the selected agent's image and readable activity instead.
@@ -1256,7 +1271,13 @@ export function register(on, options = {}) {
     // re-reads what the other sessions changed, so a sign-in elsewhere clears it here too.
     const login = renderLoginBand(ui, state, actionsFor($, state));
     if (login) void syncShared($, state);
-    if (!current(state, state.activeAgent)) return login ? ui.Box({ flexDirection: 'column', children: [existing, login].filter(Boolean) }) : existing;
+    // The band says when Claude stops working; the plugin never listens to the turn itself.
+    const working = e.props?.isWorking === true, stopped = state.claudeWorking && !working;
+    state.claudeWorking = working;
+    if (stopped) void tutorialAfterTurn($, state).catch(() => {});
+    // The tutorial step the person is on, unless they minimized it, are answering a survey or are talking to an agent.
+    const tutorial = e.props?.hasSurvey ? null : renderTutorialBand(ui, state, actionsFor($, state));
+    if (!current(state, state.activeAgent)) return login || tutorial ? ui.Box({ flexDirection: 'column', gap: 1, children: [existing, login, tutorial].filter(Boolean) }) : existing;
     return ui.Box({ flexDirection: 'column', children: [existing, login,
       ui.Box({ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, children: [renderAgentActivity(ui, state, state.activeAgent),
         ui.Box({ flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: [
@@ -1279,7 +1300,7 @@ export function register(on, options = {}) {
       void rememberPane($, state).catch(() => {});
       try { syncDeploymentPolling($, state); syncReleasePolling($, state); syncAgentIconPolling($, state); syncSharedPolling($, state); } catch { /* polling is optional */ }
       if (state.booted && !state.initializing) void readSharedFolder($, state).catch(() => {});
-      if (state.booted && !state.initializing && state.tab === 'Home') void loadOnboarding($, state).catch(() => {});
+      if (state.tab === 'Tutorials') refreshTutorial($, state);
     }
     if (state.paneFault) return renderRecovery(ui, state, actions);
     try { return renderPane(ui, state, actions, { placement: e.props?.placement }); }
@@ -1509,7 +1530,39 @@ const ONBOARDING_TOOL_SPEC = { name: ONBOARDING_TOOL, description: clean('MainSe
   inputSchema: { type: 'object', properties: {}, additionalProperties: false } };
 const onboardingScope = state => ({ ...(state.fields.backend.trim() ? { backend: state.fields.backend.trim() } : {}), expectedAccount: signedInAccount(state) });
 const onboardingChecklist = result => Array.isArray(result?.data?.steps) ? publicValue(result.data) : null;
-/** One read at a time for the same backend and account: Home, the pane opening and a sign-in can ask at once. */
+/** What this session read or changed, for the pane, the card and the other sessions. */
+async function holdOnboarding($, state, { backend, account, checklist }) {
+  // The card follows the platform to the next step.
+  if (heldChecklist(state, account)?.currentStepKey !== checklist.currentStepKey) state.tutorialStep = '';
+  state.onboarding = { at: await $.clock.now(), backend, account, checklist };
+  await $.store.set('onboarding', state.onboarding).catch(() => {});
+}
+/** Takes the checklist another session shared for this backend and account when it is newer than this one's. */
+function adoptOnboarding(state, value) {
+  const { at, backend, account, checklist } = record(value);
+  if (!(at > (state.onboarding?.at || 0)) || !account || account !== signedInAccount(state) || backend !== state.fields.backend || !Array.isArray(checklist?.steps)) return false;
+  if (heldChecklist(state, account)?.currentStepKey !== checklist.currentStepKey) state.tutorialStep = '';
+  state.onboarding = { at, backend, account, checklist };
+  return true;
+}
+/** Reads the checklist where something shows it: never on a timer, and never before the session knows who is signed in. */
+const ONBOARDING_FRESH_MS = 5 * 60_000, ONBOARDING_TURN_MS = 30_000;
+function refreshTutorial($, state) {
+  if (!state.booted || state.closed || state.initializing || keyringLocked(state) || !signedInAccount(state)) return;
+  void loadOnboarding($, state).catch(() => {});
+}
+/** After Claude answers, the step it worked on may be done: the platform says so. */
+async function tutorialAfterTurn($, state) {
+  const shown = !state.tutorialMinimized || state.paneOpen && state.tab === 'Tutorials';
+  if (!shown || currentStep(heldChecklist(state, signedInAccount(state)))?.place !== 'harness') return;
+  if (await $.clock.now() - (state.onboarding?.at || 0) >= ONBOARDING_TURN_MS) refreshTutorial($, state);
+}
+/** The card's own state is the person's, in every session, as the open section is. */
+async function minimizeTutorial($, state, minimized) {
+  state.tutorialMinimized = minimized; state.tutorialStep = ''; update($);
+  await $.store.set('tutorial-card', { minimized });
+}
+/** One read at a time for the same backend and account: the section, the card and a sign-in can ask at once. */
 function loadOnboarding($, state) {
   const key = JSON.stringify([state.fields.backend, signedInAccount(state)]);
   if (state.onboardingRead?.key === key) return state.onboardingRead.promise;
@@ -1529,9 +1582,9 @@ async function readOnboarding($, state) {
     // checklist last read for this backend and account if there is one: the card never goes without saying why.
     const checklist = result.status === 'success' ? onboardingChecklist(result) : null;
     const held = state.onboarding?.backend === backend && state.onboarding?.account === account ? state.onboarding.checklist : null;
-    state.onboarding = checklist ? { backend, account, checklist }
-      : result.error?.code === 'FORBIDDEN' ? null
-      : { backend, account, checklist: held, error: clean(result.summary) || 'The onboarding checklist could not be read.' };
+    if (checklist) await holdOnboarding($, state, { backend, account, checklist });
+    else state.onboarding = result.error?.code === 'FORBIDDEN' ? null
+      : { at: state.onboarding?.at || 0, backend, account, checklist: held, error: clean(result.summary) || 'The onboarding checklist could not be read.' };
   } finally { if (ticket === state.onboardingTicket) state.onboardingLoading = false; update($); }
 }
 async function onboardingAction($, state, stepKey, action) {
@@ -1549,7 +1602,7 @@ async function onboardingAction($, state, stepKey, action) {
     if (state.closed || backend !== state.fields.backend || account !== signedInAccount(state)) return;
     // The answer is the whole checklist, also when the step was gone and devtools read it again.
     const checklist = onboardingChecklist(result);
-    if (checklist && ticket === state.onboardingTicket) state.onboarding = { backend, account, checklist };
+    if (checklist && ticket === state.onboardingTicket) await holdOnboarding($, state, { backend, account, checklist });
     if (result.status !== 'success') { $.ui.toast(clean(result.summary)); if (!checklist) void loadOnboarding($, state).catch(() => {}); }
   } finally { state.onboardingBusy = ''; state.onboardingLoading = false; update($); }
 }
@@ -1573,7 +1626,7 @@ async function onboardingTool($, state, e) {
   if (!account) return { deny: 'Sign in to MainSequence in the pane before reading the onboarding checklist.' };
   const result = await execute($, state, request('devtools', 'onboarding', onboardingScope(state)), true);
   const checklist = result.status === 'success' ? onboardingChecklist(result) : null;
-  if (checklist && !state.closed && backend === state.fields.backend && account === signedInAccount(state)) { state.onboarding = { backend, account, checklist }; update($); }
+  if (checklist && !state.closed && backend === state.fields.backend && account === signedInAccount(state)) { await holdOnboarding($, state, { backend, account, checklist }); update($); }
   return toolResult(result);
 }
 

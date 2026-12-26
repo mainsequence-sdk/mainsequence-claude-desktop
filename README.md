@@ -107,11 +107,14 @@ section and Activity are the same in every session, whichever project it is in. 
 - **Home.** A **Next steps** card until you have signed in, chosen an environment and a
   repositories folder; **This session** with the Code session's folder, **Check status**
   and **Update SDK** when one is available; and the last three operations of every session.
-  Once you are signed in, a **Tutorial** card shows the platform's tutorials and the step you
-  are on: the steps of its tutorial with that one open, where it is done, its repository,
-  **Open in Command Center** and the step's own actions. A step done here in Claude says
-  what to do and what completes it, and **Ask Claude** puts that request in Claude's input
-  for you to send. The other tutorials are folded under their done counts. Claude can read the whole checklist with `ms_onboarding`.
+- **Tutorials.** The platform's tutorials, open at the step you are on: where it is done, what
+  it unlocks, **Open in Command Center** and the step's own actions. A step done here in Claude
+  says what to do and what completes it, and **Ask Claude** puts that request in Claude's input
+  for you to send. The other tutorials are folded under their done counts.
+- **The "?" beside MainSequence.** As in Command Center, it opens the step you are on in a card
+  above the composer, in every session and with the pane closed. Arrows page through its
+  tutorial, **All tutorials** opens the section, and **Minimize** folds the card into the "?",
+  which then names the step. Claude can read the whole checklist with `ms_onboarding`.
 - **Code.** The session folder, every repository of your account (marked **Local** when a
   canonical checkout exists) and other local copies under the repositories folder. **Set
   up** clones a repository into `<folder>/<organization>/projects/<name>-<uid>` with its

@@ -745,9 +745,11 @@ test('on Windows the launcher runs once in Windows PowerShell, and workers start
   await ui.unmount();
 });
 
-test('Home shows the platform’s tutorials, open at the step the person is on, and changes a step', async ($, on) => {
+test('Tutorials shows the platform’s tutorials, and the "?" its current step above the composer with the pane closed', async ($, on) => {
   const clock=mock.clock(on,{now:1000});mock.store(on);mock.env(on,{HOME:'/fixture/user'});
   on('session.cwd',()=>({value:'/fixture/project'}));on('session.id',()=>({value:'native-tutorial-test'}));
+  on('ui.render',{component:'SessionMode'},($,e)=>$.ui.resolve(e).Text({children:['Existing session controls']}));
+  on('ui.render',{component:'AbovePrompt'},($,e)=>$.ui.resolve(e).Text({children:['Existing band']}));
   on('session.version',()=>({value:{version:'2.1.295'}}));on('session.start',($,e)=>({cwd:e.cwd}));
   on('ui.open',()=>({value:undefined}));on('ui.toast',()=>({value:undefined}));
   on('command.register',()=>({value:{command:'ms'}}));on('tool.register',($,e)=>({value:{tool:`mcp__mainsequence__${e.name}`}}));
@@ -756,7 +758,7 @@ test('Home shows the platform’s tutorials, open at the step the person is on, 
   const checklist=()=>{
     const rows=[['connect_cloud','platform_setup','done'],['install_metatables','projects','done'],['push_tutorial_repository','own_project','done'],['run_migration_job','own_project',migrated?'done':'todo'],['run_market_job','own_project','todo']];
     const steps=rows.map(([key,tutorial,status],index)=>({key,tutorial,status,scope:'user',place:tutorial==='own_project'?'harness':'command_center',turnedOff:false,completedAt:null,completedHow:null,answer:null,description:`About ${key}`,
-      note:`Note on ${key}`,instructions:tutorial==='own_project'?`How to ${key}`:null,completedWhen:tutorial==='own_project'?`Done when ${key}`:null,
+      note:`Note on ${key}`,unlocks:[`Unlock ${key}`],instructions:tutorial==='own_project'?`How to ${key}`:null,completedWhen:tutorial==='own_project'?`Done when ${key}`:null,
       repositoryName:tutorial==='own_project'?'example-tutorial':null,number:index+1,title:label(key),label:label(status),scopeLabel:'User',placeLabel:tutorial==='own_project'?null:'Command center',
       actions:status==='done'?[{action:'redo',label:'Redo'}]:[{action:'mark_done',label:'Mark done'},{action:'turn_off',label:'Turn off'}]}));
     const tutorials=['platform_setup','projects','own_project'].map((key,index)=>{const own=steps.filter(step=>step.tutorial===key),done=own.filter(step=>step.status==='done').length;
@@ -775,7 +777,8 @@ test('Home shows the platform’s tutorials, open at the step the person is on, 
   });
   await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});await clock.settle();
   const ui=await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});await clock.settle();
-  for(const text of ['Tutorial','3 of 5 done','3. Own project','Step 2 of 3','Run migration job','example-tutorial','Todo','About run_migration_job','Note on run_migration_job','How to run_migration_job','Done when run_migration_job'])expect(await ui.find({type:'Text',text}),text).toBeDefined();
+  expect(await ui.find({type:'Text',text:'Run migration job'})).toBeUndefined();await ui.press({key:'tab-Tutorials'});await clock.settle();
+  for(const text of ['Tutorials','3 of 5 done','3. Own project','Step 2 of 3','Run migration job','example-tutorial','Todo','About run_migration_job','• Unlock run_migration_job','How to run_migration_job','Done when run_migration_job'])expect(await ui.find({type:'Text',text}),text).toBeDefined();
   for(const key of ['toggle-tutorial-platform_setup','toggle-tutorial-projects','tutorial-show-push_tutorial_repository','tutorial-show-run_market_job'])expect(await ui.find({key}),key).toBeDefined();
   expect(await ui.find({key:'tutorial-show-connect_cloud'})).toBeUndefined();
   await ui.press({key:'toggle-tutorial-platform_setup'});
@@ -784,4 +787,15 @@ test('Home shows the platform’s tutorials, open at the step the person is on, 
   expect(requests.filter(r=>r.action==='onboarding-step').map(r=>[r.stepKey,r.stepAction])).toEqual([['run_migration_job','mark_done']]);
   expect(await ui.find({type:'Text',text:'Step 3 of 3'})).toBeDefined();
   await ui.unmount();
+  // The next step waits above the composer; Minimize folds it into the footer's "?", which names it.
+  const band=await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'AbovePrompt',props:{hasSurvey:false,isCollapsed:false,isWorking:false,maxRows:20,bodyColumns:80}});
+  for(const text of ['Run market job','How to run_market_job','Done when run_market_job'])expect(await band.find({type:'Text',text}),text).toBeDefined();
+  for(const key of ['tutorial-card-run_market_job-ask','tutorial-card-previous','tutorial-card-all'])expect(await band.find({key}),key).toBeDefined();
+  const footer=await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'SessionMode',props:{modes:[]}});
+  expect(await footer.find({key:'mainsequence-tutorial'})).toBeDefined();
+  await band.press({key:'tutorial-card-minimize'});await clock.settle();
+  expect(await band.find({key:'mainsequence-tutorial-card'})).toBeUndefined();
+  await footer.press({key:'mainsequence-tutorial'});await clock.settle();
+  expect(await band.find({key:'tutorial-card-run_market_job-ask'})).toBeDefined();
+  await band.unmount();await footer.unmount();
 });
