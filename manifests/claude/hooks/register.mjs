@@ -566,6 +566,7 @@ function actionsFor($, state) {
       if (!state.tutorialMinimized) refreshTutorial($, state);
     },
     minimizeTutorial: () => background(minimizeTutorial($, state, true)),
+    showTutorial: () => background(minimizeTutorial($, state, false)),
     tutorialStep: key => { if (key) { state.tutorialStep = key; update($); } },
     openTutorials: () => { selectTab($, state, 'Tutorials'); background(openPane($, state)); },
     openCode: target => background(openCode($, state, target)),
@@ -1561,6 +1562,8 @@ async function tutorialAfterTurn($, state) {
 /** The card's own state is the person's, in every session, as the open section is. */
 async function minimizeTutorial($, state, minimized) {
   state.tutorialMinimized = minimized; state.tutorialStep = ''; update($);
+  // An agent conversation has the card's place: say so, or the press would seem to do nothing.
+  if (!minimized && current(state, state.activeAgent)) $.ui.toast('The tutorial step shows above the message box when this agent conversation ends.');
   await $.store.set('tutorial-card', { minimized });
 }
 /** One read at a time for the same backend and account: the section, the card and a sign-in can ask at once. */

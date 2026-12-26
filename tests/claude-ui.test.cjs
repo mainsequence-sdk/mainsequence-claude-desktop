@@ -3028,6 +3028,11 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
   assert.equal(f.find(await f.band(), 'mainsequence-tutorial-card'), undefined);
   assert.equal(f.find(await f.footer(), 'mainsequence-tutorial').props.label, '? Title of run_migration_job');
   await f.pressIn(await f.footer(), 'mainsequence-tutorial'); assert.ok(f.find(await f.band(), 'mainsequence-tutorial-card'));
+  // The section brings the card back too, and offers it only while the card is minimized.
+  await f.press('tab-Tutorials'); assert.equal(f.find(await f.pane(), 'tutorial-to-chat'), undefined);
+  await f.pressIn(await f.band(), 'tutorial-card-minimize'); await f.press('tutorial-to-chat'); await flush();
+  assert.ok(f.find(await f.band(), 'mainsequence-tutorial-card')); assert.deepEqual(stores.get('tutorial-card'), { minimized: false });
+  assert.equal(f.find(await f.pane(), 'tutorial-to-chat'), undefined);
   await f.pressIn(await f.band(), 'tutorial-card-all');
   assert.ok(f.calls.some(call => call.pane?.id === 'mainsequence')); assert.ok(f.find(await f.pane(), 'tutorial-step-run_migration_job'), 'the Tutorials section');
   // Claude did the step: once it stops working the platform is asked, and the card moves on.

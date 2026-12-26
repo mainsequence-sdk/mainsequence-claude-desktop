@@ -99,7 +99,8 @@ export function renderTutorials(p, state, actions, account) {
     return column([toggle(fold, `${name} · ${count}`), ...(state.expanded[fold] ? stepsOf(tutorial) : [])]);
   });
   const settled = !current && String(state.fields.commandCenterUrl || '').trim() && button('tutorial-open', 'Open in Command Center', () => actions.onboarding('tutorial', 'open_command_center'), { plain: true, available: !busy });
-  return card('Tutorials', [failure, settled, ...tutorials, unreadable], inline([caption(`${checklist.done} of ${checklist.total} done`), refresh]));
+  return card('Tutorials', [failure, settled, ...tutorials, unreadable], inline([caption(`${checklist.done} of ${checklist.total} done`),
+    current && state.tutorialMinimized && button('tutorial-to-chat', 'Show in chat', actions.showTutorial), refresh]));
 }
 
 /** The footer's "?", as in Command Center: it names the step the person is on while its card is minimized, and is quiet once every step is settled. */
