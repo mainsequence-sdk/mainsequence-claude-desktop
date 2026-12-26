@@ -10,6 +10,7 @@ import { CLAUDE_INPUT_LIMIT, claudeFailure, executeClaudeEnvelope, parseClaudeEn
 import { createClaudeProjectActions } from './hosts/claudeProjectActions';
 import { createClaudeAgentIcons } from './hosts/claudeAgentIcons';
 import { CLAUDE_DEPLOYMENT_ACTIONS, createClaudeDeployments } from './hosts/claudeDeployments';
+import { CLAUDE_LOCAL_ACTIONS, createClaudeLocalRepositories } from './hosts/claudeLocalRepositories';
 import { createDeployments, type DeploymentRequest } from '@dev-mainsequence/devtools';
 /** Read-only release reads served by devtools; the older deployment reads stay in claudeDeployments. */
 const RELEASE_ACTIONS = new Set(['deployment-release-history', 'deployment-active', 'deployment-wait']);
@@ -58,8 +59,10 @@ export async function main(): Promise<void> {
     const root = pluginRoot(path.resolve(__dirname, '..'));
     const build = await fs.readFile(path.join(root, 'build-info.json'), 'utf8').then(text => JSON.parse(text)).catch(() => ({}));
     const projects = createClaudeProjectActions({ host, signal, clientId, pluginRoot: root, version: build.version,
-      pickFolder: process.platform === 'darwin' ? async () => {
-        const result = await host.runProcess({ executable: '/usr/bin/osascript', args: ['-e', 'POSIX path of (choose folder with prompt "Choose a MainSequence repositories folder")'], cwd: process.cwd(), signal: controller.signal, timeoutMs: 120_000 });
+      pickFolder: process.platform === 'darwin' ? async (_initial, purpose) => {
+        // Fixed prompts only: nothing from the request reaches the AppleScript source.
+        const prompt = purpose === 'repository' ? 'Choose a repository folder' : 'Choose a MainSequence repositories folder';
+        const result = await host.runProcess({ executable: '/usr/bin/osascript', args: ['-e', `POSIX path of (choose folder with prompt "${prompt}")`], cwd: process.cwd(), signal: controller.signal, timeoutMs: 120_000 });
         return result.exitCode === 0 ? result.stdout.trim() || undefined : undefined;
       } : undefined });
     // Every devtools action passes straight through, including mcp-catalog and mcp-tool-call, the
@@ -73,6 +76,8 @@ export async function main(): Promise<void> {
           // Resource release deployment history, the active check and the bounded wait: devtools' shared reads.
           : RELEASE_ACTIONS.has(request.action)
             ? createDeployments({ host, signal, clientId }).dispatch(request as DeploymentRequest)
+          : CLAUDE_LOCAL_ACTIONS.has(request.action)
+            ? createClaudeLocalRepositories({ host, signal, clientId }).dispatch(request)
           : CLAUDE_PLUGIN_UPDATE_ACTIONS.has(request.action)
             ? createClaudePluginUpdate({ host, signal: controller.signal, version: build.version }).dispatch(request) : projects.dispatch(request) });
     process.stdout.write(JSON.stringify({ type: 'result', id, result }) + '\n');
