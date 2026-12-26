@@ -95,6 +95,8 @@ export function renderPane(ui, state, actions, options = {}) {
   const environment = environments.find(r => r.uid === f.mcpEnvironment);
   // Why the last environment load failed, shown rather than leaving an empty selector.
   const environmentsFailed = state.results['devtools.mcp-environments']?.status === 'failure' ? state.results['devtools.mcp-environments'] : null;
+  // devtools found the saved session in a locked keyring: only the person can unlock it, then retry.
+  const locked = auth?.error?.code === 'KEYRING_LOCKED';
   // When the saved login ends: warned a day before, and named once it has ended.
   const notice = state.loginNotice, ending = signedIn && notice?.kind === 'soon', ended = signedOut && notice?.kind === 'ended';
 
@@ -102,9 +104,10 @@ export function renderPane(ui, state, actions, options = {}) {
   const signIn = (key, label = 'Sign in') => button(key, busy('devtools', 'login') ? 'Opening sign-in…' : label, dev('login'), { primary: true, available: !busy('devtools', 'login') });
   const account = state.initializing ? muted('Checking…')
     : signedIn ? status('success', session.username || 'Signed in')
+    : locked ? status('error', 'Keyring locked')
     : auth?.status === 'failure' && !signedOut ? status('error', 'Connection needs attention')
     : signIn('login');
-  const environmentControl = state.environmentsLoading ? muted('Loading environments…')
+  const environmentControl = locked ? null : state.environmentsLoading ? muted('Loading environments…')
     : environments.length ? select('mcp-environment', '', environments.map(r => ({ value: r.uid, label: clean(r.name) })), f.mcpEnvironment, actions.selectEnvironment, 'Choose environment')
     : signedIn || signedOut === false ? button('mcp-environments', 'Choose environment', actions.refreshEnvironments, { plain: true, dim: true }) : null;
   const chips = inline([account, environmentControl,
@@ -129,6 +132,8 @@ export function renderPane(ui, state, actions, options = {}) {
     button(`tab-${tab}`, tab, () => actions.tab(tab), tab === state.tab ? { primary: true } : { plain: true, dim: true })) });
   const blocker = (() => {
     if (!state.ready) return null;
+    if (locked) return inline([status('error', auth.summary), button('retry-connection', busy('devtools', 'auth-status') ? 'Checking…' : 'Retry connection',
+      dev('auth-status', { check: true }), { primary: true, available: !busy('devtools', 'auth-status') })], { flexWrap: 'wrap' });
     if (auth?.status === 'failure') return inline([status('error', auth.summary), signedOut && signIn('blocker-login')], { flexWrap: 'wrap' });
     if (ended && VIEW_NOUN[state.tab]) return inline([status('warning', `Your MainSequence session ended ${notice.when}. Sign in again to see ${VIEW_NOUN[state.tab]}.`), signIn('blocker-login', 'Sign in again')], { flexWrap: 'wrap' });
     if (signedOut && VIEW_NOUN[state.tab]) return status('warning', `Sign in to MainSequence to see ${VIEW_NOUN[state.tab]}.`);

@@ -2265,6 +2265,35 @@ async function startLogin(f) {
 const band = f => f.emit('ui.render', { component: 'AbovePrompt', surface: 'desktop', props: {} });
 const shown = (f, kind) => f.calls.filter(c => c.toast && c.toast.includes(`MainSequence session ${kind}`));
 
+test('a locked Linux keyring offers Retry connection, not a browser sign-in, and unlocking it loads the section', async () => {
+  let locked = true;
+  const refused = action => ({ schemaVersion: 1, action, status: 'failure', summary: 'The Linux Login keyring is locked.', error: { code: 'KEYRING_LOCKED', message: 'The Linux Login keyring is locked.' } });
+  const respond = ({ request: q }) => locked && !['workspace-preferences', 'plugin-version'].includes(q.action) ? refused(q.action)
+    : success(q.action, q.action === 'auth-status' ? { authenticated: true, username: 'Analyst' } : q.action === 'mcp-environments' ? [{ uid: 'env', name: 'Production' }] : q.action === 'workspace-preferences' ? {} : []);
+  const f = fixture({ respond }); await startLogin(f);
+  let tree = await f.pane();
+  assert.match(JSON.stringify(tree), /Login keyring is locked/); assert.match(JSON.stringify(tree), /Keyring locked/);
+  assert.equal(f.find(tree, 'retry-connection').props.label, 'Retry connection');
+  assert.equal(f.find(tree, 'login'), undefined); assert.equal(f.find(tree, 'blocker-login'), undefined);
+  await f.press('tab-Code'); await settle();
+  const sent = action => f.calls.filter(c => c.request?.request.action === action).length;
+  assert.equal(sent('repositories'), 0, 'nothing is read while the keyring is locked');
+  await f.press('retry-connection'); await settle(); assert.ok(f.find(await f.pane(), 'retry-connection'), 'still locked');
+  locked = false; await f.press('retry-connection'); await settle(); tree = await f.pane();
+  assert.match(JSON.stringify(tree), /Analyst/); assert.equal(f.find(tree, 'retry-connection'), undefined);
+  assert.equal(sent('repositories'), 1); assert.equal(sent('mcp-environments'), 1);
+});
+
+test('a keyring that locks during a session is named as soon as a read is refused', async () => {
+  let locked = false;
+  const f = fixture({ respond: ({ request: q }) => locked ? { schemaVersion: 1, action: q.action, status: 'failure', summary: 'The Linux Login keyring is locked.', error: { code: 'KEYRING_LOCKED', message: 'locked' } }
+    : success(q.action, q.action === 'auth-status' ? { authenticated: true, username: 'Analyst' } : []) });
+  await startLogin(f); await f.press('tab-Code'); await settle();
+  assert.equal(f.find(await f.pane(), 'retry-connection'), undefined);
+  locked = true; await f.press('list-repositories'); await settle();
+  assert.ok(f.find(await f.pane(), 'retry-connection'));
+});
+
 test('a login ending within a day is warned in the pane and above the composer, and is signed out at its end', async () => {
   const { f } = loginFixture();
   await startLogin(f);

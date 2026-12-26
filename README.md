@@ -154,6 +154,8 @@ The [user guide](docs/claude-desktop.md) describes every section, and
 - **No pane.** Make sure it is a local Code session with the plugin enabled, then press
   **MainSequence** in the footer or type `/ms`.
 - **Worker failures.** Open **Settings → Advanced → Runtime & diagnostics**.
+- **Keyring locked (Linux).** The pane says how to unlock the keyring that holds your
+  sign-in. Unlock it, then press **Retry connection**; no new sign-in is needed.
 - **An operation failed.** Inspect **Activity** before retrying; a cancelled operation
   can leave partial effects on disk and is never replayed automatically.
 - **After an update.** Fully close old Code sessions and start fresh ones; a running old
