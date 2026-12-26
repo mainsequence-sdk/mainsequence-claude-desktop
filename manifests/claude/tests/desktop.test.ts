@@ -382,6 +382,26 @@ test('Desktop footer survives pane unmount and reopens MainSequence while retain
   await footer.unmount();
 });
 
+test('Desktop brings back a pane the person left open, without taking the keyboard', async ($, on) => {
+  const clock = mock.clock(on, {now:1000}); mock.env(on, {HOME:'/fixture/user'});
+  const stored = new Map([['pane-open:left-open', {at:900}]]), opened = [];
+  on('store.get', ($, e) => ({value:stored.get(e.key)})); on('store.keys', () => ({value:[...stored.keys()]}));
+  on('store.set', ($, e) => { stored.set(e.key, e.value); return {value:undefined}; });
+  on('store.delete', ($, e) => { stored.delete(e.key); return {value:undefined}; });
+  on('session.cwd', () => ({value:'/fixture/project'})); on('session.id', () => ({value:'left-open'}));
+  on('session.version', () => ({value:{version:'2.1.299'}})); on('session.start', ($, e) => ({cwd:e.cwd}));
+  on('command.register', () => ({value:{command:'ms'}})); on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
+  on('ui.open', ($, e) => { opened.push(e); return {value:{isPlaced:true}}; });
+  on('process.spawn', async function* ($, e) {
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
+    const envelope = JSON.parse(e.input);
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:envelope.request.request.action,status:'success',summary:'Ready',data:{}}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true}); await clock.settle(); await clock.advance(1); await clock.settle();
+  expect(opened).toHaveLength(1); expect(opened[0].id).toBe('mainsequence'); expect(opened[0].focus).toBe(undefined);
+});
+
 test('Ontology native startup adds both distinct repositories with exact saved paths', async ($, on) => {
   const clock=mock.clock(on,{now:1000});mock.env(on,{HOME:'/fixture/user'});
   const root='/fixture/project/Ontology',id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;

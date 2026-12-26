@@ -19,6 +19,8 @@ const flush = async () => {
     if (pendingDigests.size) await Promise.all([...pendingDigests]);
   }
 };
+/** A value the plugin saved, other than which sessions have the pane open. */
+const savedValue = c => Boolean(c.store) && !String(c.store).startsWith('pane-open:');
 const success = (action, data) => ({ schemaVersion: 1, action, status: 'success', summary: `${action} completed.`, data });
 const devtools = require('@dev-mainsequence/devtools');
 /** What the worker's mcp-catalog answers for saved connections and their tools: devtools' own definitions and bindings (ADR 0004). */
@@ -225,8 +227,8 @@ test('Desktop footer launcher survives pane closure and preserves native control
   }
   assert.deepEqual(await f.emit('ui.render', { surface: 'terminal', component: 'SessionMode', props: { modes: ['focus'] } }), { type: 'engine', ref: 1 });
   // A desktop footer draw may start the session's own startup reads; it never writes settings or opens anything else.
-  assert.equal(f.calls.slice(callsBefore).every(c => c.pane || ['plugin-version', 'workspace-preferences', 'auth-status', 'mcp-environments', 'mcp-list', 'mcp-catalog', 'mcp-discover', 'read-project-workspace'].includes(c.request?.request.action)), true);
-  assert.equal(f.calls.some(c => c.store), false);
+  assert.equal(f.calls.slice(callsBefore).every(c => c.pane || String(c.store || c.storeDelete).startsWith('pane-open:') || ['plugin-version', 'workspace-preferences', 'auth-status', 'mcp-environments', 'mcp-list', 'mcp-catalog', 'mcp-discover', 'read-project-workspace'].includes(c.request?.request.action)), true);
+  assert.equal(f.calls.some(savedValue), false);
   assert.equal(JSON.stringify(saved), settingsBefore);
   f.$.ui.open = async () => { throw new Error('private-host-error'); };
   f.find(await footer(), 'mainsequence-launcher').props.onPress(); await flush();
@@ -781,7 +783,7 @@ test('startup reads existing MainSequence session without saving or rotating cre
   assert.match(JSON.stringify(await f.pane()),/saved@example.test/); await f.openWorkspace(); const tree=await f.pane();
   assert.equal(f.find(tree,'field-backend').props.value,'https://saved.example');
   assert.equal(f.find(tree,'field-baseDir').props.value,'/existing/repos');
-  assert.equal(f.calls.some(c=>c.store),false);
+  assert.equal(f.calls.some(savedValue),false);
   // Home, drawn once, reads the onboarding checklist once.
   assert.deepEqual(f.calls.filter(c=>c.request).map(c=>c.request.request.action),['plugin-version','workspace-preferences','auth-status','onboarding']);
   assert.equal(f.calls.find(c=>c.request?.request.action==='auth-status').request.request.check,false);
@@ -811,14 +813,14 @@ test('actual defaults are editable before initialization and usable without savi
  let tree=await f.pane();assert.equal(f.find(tree,'field-backend').props.value,'https://api.main-sequence.app');assert.equal(f.find(tree,'field-backend').props.placeholder,'');assert.equal(f.find(tree,'field-baseDir').props.value,'/fixture/home/mainsequence');
  for(const timer of f.timers.filter(t=>t.ms===0))timer.callback();await flush();
  await f.press('auth-status');assert.equal(f.calls.filter(c=>c.request).at(-1).request.request.backend,'https://api.main-sequence.app');
- assert.equal(f.calls.some(c=>c.store),false);
+ assert.equal(f.calls.some(savedValue),false);
 });
 test('saved and user-edited settings win over late defaults, with unknown saved fields retained',async()=>{
  const {register}=await load();const saved={backend:'https://existing.example',baseDir:'/existing',provider:{name:'keep'}};
  const f=fixture({saved,respond:d=>success(d.request.action,{backend:'https://discovered.example',baseDir:'/discovered'})});register(f.on);await f.emit('session.start',{surface:'desktop'});await f.openWorkspace();
  await f.field('baseDir','/edited');for(const timer of f.timers.filter(t=>t.ms===0))timer.callback();await flush();
  const tree=await f.pane();assert.equal(f.find(tree,'field-backend').props.value,saved.backend);assert.equal(f.find(tree,'field-baseDir').props.value,'/edited');
- assert.equal(f.calls.some(c=>c.store),false,'an edit settles before it is shared');await f.fire(800);
+ assert.equal(f.calls.some(savedValue),false,'an edit settles before it is shared');await f.fire(800);
  const stored=f.calls.find(c=>c.store==='settings').value;assert.deepEqual(stored.provider,saved.provider);assert.equal(stored.baseDir,'/edited');assert.equal(stored.backend,saved.backend);
 });
 test('environment selection scopes tools and denies stale calls, including changes while awaiting confirmation',async()=>{
@@ -871,7 +873,7 @@ test('a folder chosen during startup survives preferences resolution without sav
   for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback();
   await flush();
   assert.equal(f.find(await f.pane(), 'field-baseDir').props.value, '/chosen/repos');
-  assert.equal(f.calls.some(c => c.store), false);
+  assert.equal(f.calls.some(savedValue), false);
 });
 
 test('Settings keeps Workspace folded under Advanced and still shows a folder that could not be saved', async () => {
@@ -2108,7 +2110,7 @@ test('a project opened in one session opens in the others, which follow it back 
 
 test('a session reading the store never writes it, and does not re-apply what it shared itself', async () => {
   const [a, b] = await sessions(sharedRespond);
-  const writes = () => a.calls.filter(c => c.store).length;
+  const writes = () => a.calls.filter(savedValue).length;
   const before = writes();
   for (let i = 0; i < 3; i++) await switchTo(a);
   assert.equal(writes(), before, 'draws only read');
@@ -2264,6 +2266,38 @@ async function startLogin(f) {
 }
 const band = f => f.emit('ui.render', { component: 'AbovePrompt', surface: 'desktop', props: {} });
 const shown = (f, kind) => f.calls.filter(c => c.toast && c.toast.includes(`MainSequence session ${kind}`));
+
+const opens = f => f.calls.filter(c => c.pane?.id === 'mainsequence').length;
+const startup = async f => { await f.emit('session.start', {}); await f.fire(0); await settle(); };
+
+test('a pane left open comes back after a reload or a restart, without taking the keyboard', async () => {
+  const { register } = await load(), stores = new Map(), session = hostSessionId => { const f = fixture({ stores, hostSessionId, surfaces: ['desktop'] }); register(f.on); return f; };
+  const first = session('session-a'); await startup(first); assert.equal(opens(first), 0, 'nobody opened it yet');
+  await first.pane(); await settle();
+  await first.emit('ui.close', { id: 'mainsequence', origin: { kind: 'unload' } }); await first.emit('session.end', {}); await settle();
+  const again = session('session-a'); await startup(again);
+  assert.equal(opens(again), 1); assert.equal(again.calls.find(c => c.pane).pane.focus, undefined);
+  await again.pane(); await again.emit('ui.render', { component: 'SessionMode', surface: 'desktop', props: {} }); await again.fire(0); await settle();
+  assert.equal(opens(again), 1, 'once');
+  const other = session('session-b'); await startup(other); assert.equal(opens(other), 0, 'another session keeps its own choice');
+});
+
+test('a pane the person closed stays closed after a reload or a restart', async () => {
+  const { register } = await load(), stores = new Map();
+  const first = fixture({ stores, surfaces: ['desktop'] }); register(first.on); await startup(first); await first.pane(); await settle();
+  await first.emit('ui.close', { id: 'mainsequence', origin: { kind: 'person' } }); await settle();
+  const again = fixture({ stores, surfaces: ['desktop'] }); register(again.on); await startup(again);
+  assert.equal(opens(again), 0); assert.equal([...stores.keys()].some(key => key.startsWith('pane-open:')), false);
+});
+
+test('a session nobody is looking at brings its pane back when it is shown', async () => {
+  const { register } = await load(), stores = new Map([['pane-open:session-1', { at: 900 }], ['pane-open:gone', { at: 1000 - 31 * 86400000 }]]);
+  const f = fixture({ stores }), placed = [{ isPlaced: false, reason: 'no-surface' }, { isPlaced: true }]; let asked = 0;
+  f.$.ui.open = async () => placed[asked++]; register(f.on); await startup(f);
+  assert.equal(asked, 0, 'no desktop attached'); assert.equal(stores.has('pane-open:gone'), false, 'old records are dropped');
+  const shown = async () => { await f.emit('ui.render', { component: 'SessionMode', surface: 'desktop', props: {} }); await settle(); await f.fire(0); await settle(); };
+  await shown(); assert.equal(asked, 1); await shown(); assert.equal(asked, 2); await shown(); assert.equal(asked, 2, 'placed: nothing more to do');
+});
 
 test('a locked Linux keyring offers Retry connection, not a browser sign-in, and unlocking it loads the section', async () => {
   let locked = true;

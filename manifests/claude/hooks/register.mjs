@@ -12,8 +12,31 @@ import { RELEASE_DAYS, HISTORY_DAYS, windowText, deploymentTitle, describeDeploy
 const sessionActions = new Set(['login', 'logout', 'refresh-token', 'auth-status', 'repositories']);
 const update = ($) => $.ui.invalidate('ui.render');
 
+/** Whether the person left this session's pane open. Only their own close forgets it: an update, a plugin
+ * reload and a restart of Claude all take the pane down without asking. */
+const PANE_KEEP_MS = 30 * 86400000;
+async function rememberPane($, state) {
+  if (state.sessionId) await $.store.set(`pane-open:${state.sessionId}`, { at: await $.clock.now() });
+}
+async function recallPane($, state) {
+  if (state.paneOpen) { await rememberPane($, state); return; }
+  const now = await $.clock.now();
+  for (const key of await $.store.keys()) if (key.startsWith('pane-open:') && !(now - record(await $.store.get(key)).at < PANE_KEEP_MS)) await $.store.delete(key);
+  state.paneRestore = await $.store.get(`pane-open:${state.sessionId}`) ? 3 : 0;
+}
+/** Bring back the pane an update or a restart took down, without taking the keyboard. A session nobody is
+ * looking at may not place it: the next draws of its footer try again, a few times at most. */
+async function restorePane($, state) {
+  if (!state.paneRestore || state.paneRestoring || state.paneOpen || state.closed) return;
+  state.paneRestoring = true; state.paneRestore--;
+  try { if ((await $.ui.open({ id: PANE, title: 'MainSequence', closeOnEscape: true }))?.isPlaced !== false) state.paneRestore = 0; }
+  catch { /* the footer button still opens it */ }
+  finally { state.paneRestoring = false; }
+}
+
 async function openPane($, state) {
   await $.ui.open({ id: PANE, title: 'MainSequence', focus: true, closeOnEscape: true });
+  if (!state.paneOpen) void rememberPane($, state).catch(() => {});
   state.paneOpen = true; syncDeploymentPolling($, state); syncReleasePolling($, state); syncAgentIconPolling($, state);
   update($);
   if (!state.booted) await ensureBoot($, state, { surface: 'desktop' });
@@ -341,6 +364,7 @@ function wakeOnDesktop($, state, e) {
   if (e.surface !== 'desktop' || state.paneFault) return;
   if (!state.booted && !state.booting) { void ensureBoot($, state, e); return; }
   if (state.booted) void syncCwd($, state).catch(() => {});
+  if (state.booted && state.paneRestore) state.timers.push($.clock.after(0, () => { void restorePane($, state); }));
   if (state.booted && !state.initPromise) void ensureInitialized($, state);
   else void syncShared($, state);
 }
@@ -927,12 +951,13 @@ async function boot($, state, e) {
   await $.command.register({ name: 'ms', description: 'Open MainSequence or message an agent by handle', argumentHint: '[@agent <message> | agent <uid> <message>]', immediate: true });
   // Desktop hosts the engine through the SDK: session.start (and a plugin reload) can name no
   // surface although the session draws on the desktop. Ask the session which surfaces it has.
+  await recallPane($, state).catch(() => {});
   let desktop = e.surface === 'desktop';
   if (!desktop) { try { desktop = (await $.session.surfaces()).includes('desktop'); } catch { desktop = false; } }
   state.initPromise = null;
   if (desktop) {
-    // Only a person opens the pane. Startup/reloads must not reopen a closed pane.
-    state.timers.push($.clock.after(0, () => { void ensureInitialized($, state); }));
+    // Startup and reloads bring back only a pane the person had open; one they closed stays closed.
+    state.timers.push($.clock.after(0, () => { void ensureInitialized($, state); void restorePane($, state); }));
   }
   update($);
 }
@@ -1250,7 +1275,8 @@ export function register(on, options = {}) {
     wakeOnDesktop($, state, e);
     // A pane draw proves the pane is open: remote-run polling resumes for the section shown.
     if (!state.paneOpen) {
-      state.paneOpen = true;
+      state.paneOpen = true; state.paneRestore = 0;
+      void rememberPane($, state).catch(() => {});
       try { syncDeploymentPolling($, state); syncReleasePolling($, state); syncAgentIconPolling($, state); syncSharedPolling($, state); } catch { /* polling is optional */ }
       if (state.booted && !state.initializing) void readSharedFolder($, state).catch(() => {});
       if (state.booted && !state.initializing && state.tab === 'Home') void loadOnboarding($, state).catch(() => {});
@@ -1260,6 +1286,8 @@ export function register(on, options = {}) {
     catch { state.paneFault = { phase: 'render', element: '' }; return renderRecovery(ui, state, actions); }
   });
   on('ui.close', { id: 'mainsequence' }, ($, e, next) => {
+    // The engine's own close (`unload`: a reload, an update, a drawing that threw) is not the person's choice.
+    if (e.origin?.kind !== 'unload') { state.paneRestore = 0; void $.store.delete(`pane-open:${state.sessionId}`).catch(() => {}); }
     // Nothing polls a remote run while the pane is closed; reopening it resumes.
     state.paneOpen = false; cancelDeployTimer(state, 'run'); cancelDeployTimer(state, 'list'); cancelReleaseTimer(state); syncAgentIconPolling($, state); syncSharedPolling($, state);
     return next(e);
