@@ -43,9 +43,10 @@ a pinned SHA-256. A local build remains unpublished until the release workflow r
 You can also upload a built ZIP using **Add plugin → Upload plugin**.
 
 Enable the plugin in a local Code session. Click **MainSequence** to open its
-native pane; startup and plugin reloads do not automatically open it. The button in
-the session footer remains available when the pane is closed. Click the
-button to reopen and focus the same pane without typing a command or submitting
+native pane. A pane you leave open comes back by itself after a plugin update, a plugin
+reload or a restart of Claude, without taking the keyboard; one you close stays closed. Each
+session keeps its own choice. The button in the session footer remains available when the
+pane is closed. Click the button to reopen and focus the same pane without typing a command or submitting
 a message. `/ms` remains an optional fallback. The launcher preserves existing
 footer controls and never saves settings, accounts or credentials; drawing it
 only reads what the other sessions changed.

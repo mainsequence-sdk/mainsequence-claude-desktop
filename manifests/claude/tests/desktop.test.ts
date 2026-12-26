@@ -382,6 +382,26 @@ test('Desktop footer survives pane unmount and reopens MainSequence while retain
   await footer.unmount();
 });
 
+test('Desktop brings back a pane the person left open, without taking the keyboard', async ($, on) => {
+  const clock = mock.clock(on, {now:1000}); mock.env(on, {HOME:'/fixture/user'});
+  const stored = new Map([['pane-open:left-open', {at:900}]]), opened = [];
+  on('store.get', ($, e) => ({value:stored.get(e.key)})); on('store.keys', () => ({value:[...stored.keys()]}));
+  on('store.set', ($, e) => { stored.set(e.key, e.value); return {value:undefined}; });
+  on('store.delete', ($, e) => { stored.delete(e.key); return {value:undefined}; });
+  on('session.cwd', () => ({value:'/fixture/project'})); on('session.id', () => ({value:'left-open'}));
+  on('session.version', () => ({value:{version:'2.1.299'}})); on('session.start', ($, e) => ({cwd:e.cwd}));
+  on('command.register', () => ({value:{command:'ms'}})); on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
+  on('ui.open', ($, e) => { opened.push(e); return {value:{isPlaced:true}}; });
+  on('process.spawn', async function* ($, e) {
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
+    const envelope = JSON.parse(e.input);
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:envelope.request.request.action,status:'success',summary:'Ready',data:{}}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true}); await clock.settle(); await clock.advance(1); await clock.settle();
+  expect(opened).toHaveLength(1); expect(opened[0].id).toBe('mainsequence'); expect(opened[0].focus).toBe(undefined);
+});
+
 test('Ontology native startup adds both distinct repositories with exact saved paths', async ($, on) => {
   const clock=mock.clock(on,{now:1000});mock.env(on,{HOME:'/fixture/user'});
   const root='/fixture/project/Ontology',id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
@@ -735,7 +755,8 @@ test('Home shows the platform’s tutorials, open at the step the person is on, 
   const label=key=>key[0].toUpperCase()+key.slice(1).replaceAll('_',' ');
   const checklist=()=>{
     const rows=[['connect_cloud','platform_setup','done'],['install_metatables','projects','done'],['push_tutorial_repository','own_project','done'],['run_migration_job','own_project',migrated?'done':'todo'],['run_market_job','own_project','todo']];
-    const steps=rows.map(([key,tutorial,status],index)=>({key,tutorial,status,scope:'user',place:tutorial==='own_project'?'harness':'command_center',turnedOff:false,completedAt:null,completedHow:null,answer:null,description:null,
+    const steps=rows.map(([key,tutorial,status],index)=>({key,tutorial,status,scope:'user',place:tutorial==='own_project'?'harness':'command_center',turnedOff:false,completedAt:null,completedHow:null,answer:null,description:`About ${key}`,
+      note:`Note on ${key}`,instructions:tutorial==='own_project'?`How to ${key}`:null,completedWhen:tutorial==='own_project'?`Done when ${key}`:null,
       repositoryName:tutorial==='own_project'?'example-tutorial':null,number:index+1,title:label(key),label:label(status),scopeLabel:'User',placeLabel:tutorial==='own_project'?null:'Command center',
       actions:status==='done'?[{action:'redo',label:'Redo'}]:[{action:'mark_done',label:'Mark done'},{action:'turn_off',label:'Turn off'}]}));
     const tutorials=['platform_setup','projects','own_project'].map((key,index)=>{const own=steps.filter(step=>step.tutorial===key),done=own.filter(step=>step.status==='done').length;
@@ -754,7 +775,7 @@ test('Home shows the platform’s tutorials, open at the step the person is on, 
   });
   await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});await clock.settle();
   const ui=await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});await clock.settle();
-  for(const text of ['Tutorial','3 of 5 done','3. Own project','Step 2 of 3','Run migration job','example-tutorial','Todo'])expect(await ui.find({type:'Text',text}),text).toBeDefined();
+  for(const text of ['Tutorial','3 of 5 done','3. Own project','Step 2 of 3','Run migration job','example-tutorial','Todo','About run_migration_job','Note on run_migration_job','How to run_migration_job','Done when run_migration_job'])expect(await ui.find({type:'Text',text}),text).toBeDefined();
   for(const key of ['toggle-tutorial-platform_setup','toggle-tutorial-projects','tutorial-show-push_tutorial_repository','tutorial-show-run_market_job'])expect(await ui.find({key}),key).toBeDefined();
   expect(await ui.find({key:'tutorial-show-connect_cloud'})).toBeUndefined();
   await ui.press({key:'toggle-tutorial-platform_setup'});

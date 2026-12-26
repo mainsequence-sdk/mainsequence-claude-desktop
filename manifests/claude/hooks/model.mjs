@@ -117,7 +117,7 @@ export function initialState(options = {}) {
     // Deployments: remote state read from the environment's deployment history, never a local operation.
     deployView: '', deployOrigin: 'code', deployHistory: [], deployList: null, deployListLoading: false, deployListError: '',
     deployDetail: null, deployStep: '', deployLogs: null, deployLogsLoading: false, deployLatest: {}, deployRevision: 0,
-    deployTimers: { run: null, list: null }, deployPolls: 0, deployPaused: false, paneOpen: false,
+    deployTimers: { run: null, list: null }, deployPolls: 0, deployPaused: false, paneOpen: false, paneRestore: 0,
     // Releases: the deployment history of resource releases, and a deployment the person watches.
     releases: null, releasesLoading: false, releasesReading: null, releasesError: '', releaseKind: '', releaseMine: false, releaseDays: 1, releasesTicket: 0,
     releaseRevision: 0, releasePolls: 0, releasePaused: false, releaseTimer: null, releaseActive: null, releaseWatch: null, releaseWatchTimer: null,
