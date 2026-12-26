@@ -128,7 +128,8 @@ The **?** beside **MainSequence** in the session footer works as the one in Comm
 opens the step you are on in a card above the composer, in every session and with the pane closed:
 the same words and actions, arrows that page through the step's tutorial, and **All tutorials**,
 which opens the section. The card is open until you press **Minimize**, which folds it into the
-**?** in every session; the **?** then names the step, and opens the card again. Once every step is
+**?** in every session; the **?** then names the step, and opens the card again,
+as does **Show in chat** at the top of the section. Once every step is
 done or turned off there is no card, and the **?** opens the section. The card leaves its place to a
 survey and to an agent conversation.
 

@@ -797,5 +797,9 @@ test('Tutorials shows the platform’s tutorials, and the "?" its current step a
   expect(await band.find({key:'mainsequence-tutorial-card'})).toBeUndefined();
   await footer.press({key:'mainsequence-tutorial'});await clock.settle();
   expect(await band.find({key:'tutorial-card-run_market_job-ask'})).toBeDefined();
+  await band.press({key:'tutorial-card-minimize'});await clock.settle();
+  const section=await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});await clock.settle();
+  await section.press({key:'tutorial-to-chat'});await clock.settle();
+  expect(await band.find({key:'tutorial-card-run_market_job-ask'})).toBeDefined();await section.unmount();
   await band.unmount();await footer.unmount();
 });
