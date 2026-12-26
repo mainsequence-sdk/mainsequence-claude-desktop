@@ -13,6 +13,7 @@
   },
   "scripts": {
     "build": "node scripts/clean.cjs && tsc -p tsconfig.json && node scripts/build-claude.cjs",
+    "dev": "node scripts/dev-claude.cjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test tests/*.test.cjs",
     "verify:docs": "node scripts/verify-claude-docs.cjs",

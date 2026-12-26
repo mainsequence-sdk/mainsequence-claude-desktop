@@ -34,7 +34,9 @@ async function main() {
   const env = { ...process.env, CLAUDE_CONFIG_DIR: path.join(temporary, 'config'),
     CLAUDE_SECURESTORAGE_CONFIG_DIR: path.join(temporary, 'credential-slot'),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
-  for (const key of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_API_KEY_HELPER', 'MAINSEQUENCE_ACCESS_TOKEN']) delete env[key];
+  for (const key of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_API_KEY_HELPER', 'MAINSEQUENCE_ACCESS_TOKEN',
+    // Live mode (npm run dev) would load its folder in place of the published plugin.
+    'CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDE_CODE_PLUGIN_DIR_WATCH']) delete env[key];
   function run(args) {
     const result = spawnSync(binary, args, { cwd: temporary, env, encoding: 'utf8', timeout: 60_000 });
     process.stdout.write(result.stdout || '');

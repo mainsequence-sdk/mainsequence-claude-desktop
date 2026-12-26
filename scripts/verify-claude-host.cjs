@@ -29,8 +29,10 @@ assert.equal(result.result.data.bundleHealth.compiledEntry, true);
 console.log('Packaged Claude Desktop worker, manifest, docs and attribution passed.');
 if (process.env.MS_CLAUDE_DESKTOP_BINARY) {
   const binary = process.env.MS_CLAUDE_DESKTOP_BINARY;
+  // Live mode (npm run dev) must not stand in for the package under test.
+  const env = { ...process.env }; delete env.CLAUDE_CODE_PLUGIN_DIRS; delete env.CLAUDE_CODE_PLUGIN_DIR_WATCH;
   for (const command of ['validate', ...(fs.existsSync(path.join(artifact, 'tests')) ? ['test'] : [])]) {
-    const result = spawnSync(binary, ['plugin', command, artifact], { encoding: 'utf8', timeout: 60_000, cwd: artifact });
+    const result = spawnSync(binary, ['plugin', command, artifact], { encoding: 'utf8', timeout: 60_000, cwd: artifact, env });
     process.stdout.write(result.stdout || '');
     assert.equal(result.status, 0, result.stderr || result.error?.message || `Native plugin ${command} failed`);
     if (command === 'validate') {
