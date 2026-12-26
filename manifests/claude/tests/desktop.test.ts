@@ -88,8 +88,12 @@ test('Code lists the session folder as the repository it is a checkout of and of
   on('session.version', () => ({value:{version:'2.1.299'}}));
   on('session.start', ($, e) => ({cwd:e.cwd}));
   on('command.register', () => ({value:{command:'ms'}}));
+  // Startup registers the read-only onboarding tool before the pane is ready.
+  on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
   const requests: any[] = [];
   on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input), q = envelope.request.request; requests.push(q);
     const data = q.action === 'repositories' ? [{uid:'repo-1',code_repository_name:'Pricing',code_repository_type:'python',branches:[{uid:'b-1',repository_branch:'main'}]},{uid:'repo-2',code_repository_name:'Ontology',branches:[{uid:'b-2',repository_branch:'main'}]}]
       : q.action === 'workspace-preferences' ? {backend:'https://fixture.example',baseDir:'/fixture/repos'}
