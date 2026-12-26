@@ -5,11 +5,11 @@ import { renderAgents } from './agentView.mjs';
 import { renderProjects } from './projectView.mjs';
 import { renderDeployCard, renderDeployments, renderHomeDeployLine } from './deploymentView.mjs';
 import { renderReleases } from './releaseView.mjs';
-import { renderTutorial } from './onboardingView.mjs';
+import { renderTutorials, renderTutorialCard } from './onboardingView.mjs';
 import { EMBLEM } from './branding.mjs';
 import { PLUGIN_VERSION } from './release.mjs';
 
-const VIEW_NOUN = { Code: 'your repositories', Projects: 'its projects', Agents: 'its agents', Tools: 'its MCP tools', Releases: 'its releases' };
+const VIEW_NOUN = { Code: 'your repositories', Projects: 'its projects', Agents: 'its agents', Tools: 'its MCP tools', Releases: 'its releases', Tutorials: 'your tutorials' };
 
 /** Shown while another MainSequence tool is signed in but Claude has not signed in once itself. */
 const FIRST_SIGN_IN = 'Claude has not signed in to MainSequence yet. Sign in once from here; your other MainSequence tools stay signed in.';
@@ -63,6 +63,12 @@ export function renderLoginBand(ui, state, actions) {
   return ui.Box({ key: 'mainsequence-login-band', flexDirection: 'column', gap: 0, children: [row,
     ui.Text({ ...(signInBlocked(waiting.browser) ? { color: 'error' } : { dimColor: true }), size: 'caption', wrap: 'wrap', children: [clean(signInHelp(waiting.browser))] }),
     waiting.browser.shown && ui.Code({ source: clean(waiting.browser.url), language: 'text', wrap: 'wrap' })].filter(Boolean) });
+}
+
+/** The current tutorial step above the composer, while the person is signed in and has not minimized it. */
+export function renderTutorialBand(ui, state, actions) {
+  const { signedIn, session } = signedInState(state);
+  return signedIn ? renderTutorialCard(primitives(ui, state, actions), state, actions, String(session.username || '')) : null;
 }
 
 /** Drawn when the host refused a tree or startup failed: nothing is replayed. */
@@ -200,7 +206,6 @@ export function renderPane(ui, state, actions, options = {}) {
         step.key === 'environment' && (environments.length ? null : button('step-environments', environmentsFailed ? 'Try again' : 'Load environments', actions.refreshEnvironments, { primary: true })),
         step.key === 'folder' && button('step-folder', 'Choose folder', project('pick-folder', { destination: 'baseDir' }), { primary: true }),
       ]))) : null,
-      signedIn && renderTutorial(p, state, actions, String(session.username || '')),
       card('This session', [
         row('home-session', [title(basename(state.cwd) || 'Current folder'), caption(state.cwd)], [
           button('home-open-code', 'Open in Code', () => actions.openCode({ root: state.cwd }), { plain: true })]),
@@ -228,6 +233,8 @@ export function renderPane(ui, state, actions, options = {}) {
   if (state.tab === 'Agents') body = gated ? null : renderAgents(ui, state, actions);
   if (state.tab === 'Tools') body = gated ? null : renderTools(p, state, actions, { dev, mut, busy, environment });
   if (state.tab === 'Releases') body = gated || !f.mcpEnvironment ? null : renderReleases(p, state, actions, { environment, target: deployTarget(state, { root: state.cwd }) });
+
+  if (state.tab === 'Tutorials') body = signedIn ? renderTutorials(p, state, actions, String(session.username || '')) : null;
 
   if (state.tab === 'Activity') body = column([
     inline([heading('Activity'), operations.length ? caption(['running', 'success', 'failure', 'cancelled', 'stale'].map(kind => {
