@@ -189,6 +189,21 @@ disposable `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` for native 
 `npm run verify:claude` runs them. Tests use synthetic MainSequence responses; live GUI
 acceptance is recorded in each release's pull request.
 
+To see edits in Claude as you save them, run `npm run dev` and leave it running. It keeps
+a live copy of the plugin in `.live/claude` of the main checkout, from this checkout and
+the `mainsequence-devtools` folder next to it (`--devtools <folder>` for another one,
+`--devtools pinned` for the released package). Add these to the `env` block of
+`~/.claude/settings.json` once, with the full path, and restart Claude:
+
+```json
+"CLAUDE_CODE_PLUGIN_DIRS": "/path/to/mainsequence-claude-desktop/.live/claude",
+"CLAUDE_CODE_PLUGIN_DIR_WATCH": "1"
+```
+
+Every local Code session then runs the live copy instead of the installed plugin, and its
+header says **live**. An edit that does not compile changes nothing in Claude. Remove both
+lines and restart Claude to return to the installed plugin.
+
 To release: set the new version in `package.json` and `package-lock.json`, run
 `npm run release:check`, merge, and push an annotated tag `v<version>` whose message is
 the release notes. The release workflow builds, repeats the checks, creates the GitHub
