@@ -1,19 +1,48 @@
 import { VIEWS, PANE, initialState, meetsVersion, clean, record, rows, request, actionOptions, fail, publicValue, mcpDisplayName, setupKey, agentHandle, deployTarget,
+  basename, SHARED_SETTINGS, SEARCH_FIELDS, viewSnapshot, activityEntry, publishedOperation, remoteOperations, allOperations, ACTIVITY_KEEP_MS, loginNotice, LOGIN_WARN_MS, signInWaiting, workerFailure, LAUNCHER, WINDOWS_LAUNCHER, runtimeChoice, chosenNode, runtimeProblem,
   repositoryForPath, localPathFor, registeredBranches, cloneDestination, sameUid } from './model.mjs';
-import { renderPane, renderRecovery } from './view.mjs';
+import { renderPane, renderRecovery, renderLoginBand } from './view.mjs';
+import { heldChecklist } from './onboardingView.mjs';
 import { EMBLEM } from './branding.mjs';
 import { workspaceBinding } from './workspace.mjs';
 import { renderAgentIcon, renderAgentActivity, agentIconActivity } from './agentIcon.mjs';
 import { HIDDEN_DEPLOYMENT, isActiveRun, defaultStep, failedStep, logSource, describeRun, logTimestamp, stateLabel, kindLabel, stepLabel } from './deploymentView.mjs';
+import { RELEASE_DAYS, HISTORY_DAYS, windowText, deploymentTitle, describeDeployment, zoneLabel, reasonText } from './releaseView.mjs';
 
 const sessionActions = new Set(['login', 'logout', 'refresh-token', 'auth-status', 'repositories']);
 const update = ($) => $.ui.invalidate('ui.render');
 
 async function openPane($, state) {
   await $.ui.open({ id: PANE, title: 'MainSequence', focus: true, closeOnEscape: true });
-  state.paneOpen = true; syncDeploymentPolling($, state);
+  state.paneOpen = true; syncDeploymentPolling($, state); syncReleasePolling($, state); syncAgentIconPolling($, state);
   update($);
   if (!state.booted) await ensureBoot($, state, { surface: 'desktop' });
+  syncSharedPolling($, state); void syncShared($, state, true);
+  if (state.booted && !state.initializing) void readSharedFolder($, state).catch(() => {});
+  if (state.booted && !state.initializing && state.tab === 'Home') void loadOnboarding($, state).catch(() => {});
+  if (state.pluginCheckedAt && await $.clock.now() - state.pluginCheckedAt > PLUGIN_RECHECK_MS) void checkPlugin($, state).catch(() => {});
+}
+
+// The plugin's own release: checked when the session starts and again on a pane open hours later.
+const PLUGIN_RECHECK_MS = 6 * 3_600_000;
+function checkPlugin($, state) {
+  if (state.pluginCheck) return state.pluginCheck;
+  state.pluginCheck = (async () => {
+    const result = await execute($, state, request('projects', 'plugin-version'), true);
+    if (result.status === 'success') { state.plugin = record(result.data); state.pluginCheckedAt = await $.clock.now(); }
+    else if (state.plugin.status !== 'restart_required') state.plugin = { ...state.plugin, status: 'unknown' };
+  })().finally(() => { state.pluginCheck = null; update($); });
+  update($);
+  return state.pluginCheck;
+}
+async function updatePlugin($, state) {
+  if (state.pluginUpdating) return;
+  state.pluginUpdating = true; state.pluginHelp = ''; update($);
+  try {
+    const result = await execute($, state, request('projects', 'plugin-update'));
+    if (result.status === 'success') { state.plugin = { ...state.plugin, ...record(result.data) }; $.ui.toast(result.summary); }
+    else if (result.status === 'failure') state.pluginHelp = result.summary;
+  } finally { state.pluginUpdating = false; update($); }
 }
 
 function ensureBoot($, state, e) {
@@ -26,18 +55,20 @@ function ensureBoot($, state, e) {
 }
 
 function operationTitle(action) {
-  return ({ 'auth-status': 'Check MainSequence connection', login: 'Sign in to MainSequence', logout: 'Sign out of MainSequence',
+  return ({ 'workspace-folder': 'Save repositories folder', 'auth-status': 'Check MainSequence connection', login: 'Sign in to MainSequence', logout: 'Sign out of MainSequence',
     'refresh-token': 'Renew MainSequence session', repositories: 'Refresh code repositories', setup: 'Clone repository',
     status: 'Check repository status', sync: 'Sync dependencies', install: 'Install dependencies', 'sdk-status': 'Check SDK',
     'mcp-discover': 'Find MCPs', 'mcp-list': 'Refresh MCP connections', 'mcp-add': 'Connect MCP',
-    'mcp-remove': 'Disconnect MCP', 'mcp-tools': 'Read MCP tools', 'mcp-call': 'Call MCP tool',
+    'mcp-remove': 'Disconnect MCP', 'mcp-tools': 'Read MCP tools', 'mcp-call': 'Call MCP tool', 'mcp-catalog': 'Register MCP tools', 'mcp-tool-call': 'Call MCP tool',
     'agents-list': 'Find agents', 'agent-get': 'Read agent details', 'agent-session': 'Open agent conversation', 'agent-readiness': 'Prepare agent', 'agent-send': 'Send agent message',
     'agent-task-get': 'Check agent task', 'agent-task-wait': 'Wait for agent task', 'agent-task-cancel': 'Cancel agent task',
     'organization-projects': 'Load MainSequence projects', 'organization-project': 'Load project branches', 'organization-project-link': 'Open project resource',
     'organization-project-setup': 'Set up project locally', 'open-project-workspace': 'Open project in Claude',
     'local-repositories': 'Discover local repositories', 'identify-folder': 'Identify repository folder', 'existing-folders': 'Check saved repository folders',
     'deployment-history': 'Read deployment history', 'deployment-run': 'Read deployment run',
-    'deployment-logs': 'Read deployment logs' })[action] || action.replaceAll('-', ' ');
+    'deployment-release-history': 'Read release deployment history', 'deployment-active': 'Check running deployments', 'deployment-wait': 'Wait for a deployment',
+    'deployment-logs': 'Read deployment logs', 'plugin-version': 'Check for MainSequence updates', 'plugin-update': 'Update MainSequence plugin',
+    onboarding: 'Read the onboarding checklist', 'onboarding-step': 'Change an onboarding step', 'onboarding-link': 'Open Command Center' })[action] || action.replaceAll('-', ' ');
 }
 
 async function execute($, state, domain, quiet = false, observer = {}) {
@@ -45,7 +76,7 @@ async function execute($, state, domain, quiet = false, observer = {}) {
   const contextRevision = state.contextRevision, backend = state.fields.backend;
   if (!state.ready || state.closed) return fail(action, state.problem || 'This session is not ready.', 'UNSUPPORTED_ACTION');
   const setupTarget = action === 'setup' ? setupKey(domain.request) : null;
-  if (setupTarget && [...state.running.values()].some(op => op.setupTarget === setupTarget)) {
+  if (setupTarget && [...state.running.values(), ...state.remoteOperations.filter(op => op.status === 'running')].some(op => op.setupTarget === setupTarget)) {
     $.ui.toast('This repository is already being set up. Its progress is shown in Code.');
     return fail(action, 'This repository is already being set up.', 'PROJECT_BUSY');
   }
@@ -59,21 +90,27 @@ async function execute($, state, domain, quiet = false, observer = {}) {
     op.progress = 'Checking repository access and preparing the local folder…';
   }
   state.running.set(id, op); observer.started?.(op);
-  if (!quiet) { state.operations.push(op); state.operations = state.operations.filter((value, index, all) => value.status === 'running' || index >= all.length - 30); statusLine($, state); update($); }
+  if (!quiet) {
+    state.operations.push(op); state.operations = state.operations.filter((value, index, all) => value.status === 'running' || index >= all.length - 30); statusLine($, state); update($);
+    // Activity is ordered across sessions by start time.
+    void $.clock.now().then(now => { op.startedAt = now; shareActivity($, state); }, () => {});
+  }
   const envelope = { protocolVersion: 1, id, request: domain };
-  let result = await runWorker($, state, envelope, op, message => { op.progress = message; observer.progress?.(message); if (!quiet) update($); });
+  let result = await runWorker($, state, envelope, op, message => { op.progress = message; observer.progress?.(message); if (!quiet) { update($); shareActivity($, state); } });
   rememberMcpNames(state, result);
   const publicResult = publicValue(result);
   // Catalog paging needs every tool; the generic activity preview caps arrays.
   if (action === 'mcp-tools' && Array.isArray(result.data?.tools)) publicResult.data.tools = result.data.tools.map(tool => publicValue(tool));
   op.status = publicResult.status; op.progress = publicResult.summary; op.result = publicResult;
   state.running.delete(id);
-  if (!quiet) statusLine($, state);
+  if (!quiet) { statusLine($, state); shareActivity($, state); }
   const currentMcp = !['mcp-tools', 'mcp-call'].includes(action) || domain.request.releaseUid === state.selectedMcp;
   // Session results depend on the backend alone: an environment or folder change while
   // the sign-in check is in flight must not discard it.
   const current = domain.scope === 'devtools' && sessionActions.has(action) ? backend === state.fields.backend : contextRevision === state.contextRevision;
-  if (current && currentMcp && !state.closed && !action.startsWith('organization-project') && !['agents-list', 'agent-get', 'agent-icons', ...DEPLOY_ACTIONS].includes(action)) state.results[`${domain.scope}.${action}`] = publicResult;
+  if (current && currentMcp && !state.closed && !action.startsWith('organization-project') && !['agents-list', 'agent-get', 'agent-icons', 'mcp-catalog', 'mcp-tool-call', 'plugin-version', 'plugin-update', ...ONBOARDING_ACTIONS, ...DEPLOY_ACTIONS].includes(action)) state.results[`${domain.scope}.${action}`] = publicResult;
+  if (LOGIN_FAILURES.has(result.error?.code) && action !== 'auth-status' && !state.closed) void recheckLogin($, state);
+  if (action === 'auth-status' && current && !state.closed) void watchLogin($, state).catch(() => {});
   if (!quiet) update($);
   return result;
 }
@@ -90,10 +127,63 @@ function rememberMcpNames(state, result) {
   }
 }
 
-/** Mirror the pane's running operations in Claude's status line. */
+// The startup check reads the saved login without asking the backend: it knows when the login ends,
+// but not that the backend revoked it sooner. A request refused for its login asks the backend once,
+// and the pane then shows why and offers Sign in. A login already shown signed out needs no check.
+const LOGIN_FAILURES = new Set(['AUTH_REJECTED', 'NOT_AUTHENTICATED']);
+function recheckLogin($, state) {
+  if (state.results['devtools.auth-status']?.data?.authenticated === false) return Promise.resolve();
+  if (state.loginCheck) return state.loginCheck;
+  state.loginCheck = execute($, state, devRequest(state, 'auth-status', { check: true }), true).finally(() => { state.loginCheck = null; update($); });
+  return state.loginCheck;
+}
+
+// Every session follows when the saved login ends: the band above the composer and the pane warn a day
+// before, and at that moment a fresh offline check shows it signed out. One session raises the notice.
+const LOGIN_RECHECK_MS = 600_000, LOGIN_CLAIM_MS = 1500;
+async function watchLogin($, state) {
+  state.loginTimer?.cancel(); state.loginTimer = null;
+  const auth = state.results['devtools.auth-status'], now = await $.clock.now();
+  if (state.closed || auth !== state.results['devtools.auth-status']) return;
+  const notice = loginNotice(auth, now), changed = JSON.stringify(notice) !== JSON.stringify(state.loginNotice);
+  state.loginNotice = notice;
+  if (changed) update($);
+  if (notice && notice.kind !== 'active') void announceLogin($, state, notice).catch(() => {});
+  if (!notice || notice.kind === 'ended') return;
+  // Wake at the warning and at the end, and at least every ten minutes: a computer asleep through either catches up.
+  const wait = Math.min(notice.kind === 'soon' ? notice.at - now : notice.at - LOGIN_WARN_MS - now, LOGIN_RECHECK_MS);
+  state.loginTimer = $.clock.after(Math.max(wait, 0) + 50, () => {
+    state.loginTimer = null;
+    void (async () => {
+      // At the end devtools reports the login signed out, without asking the backend.
+      if (await $.clock.now() >= notice.at) { await execute($, state, devRequest(state, 'auth-status', { check: false }), true); update($); }
+      else await watchLogin($, state);
+    })().catch(() => {});
+  });
+}
+
+/** One notice per login and stage, from whichever session sees it first: each claims it in the shared
+ * store, and only the session whose claim is still there a moment later raises it. */
+async function announceLogin($, state, notice) {
+  if (state.loginAnnounced === notice.key) return;
+  state.loginAnnounced = notice.key;
+  if (record(await $.store.get('login-notice')).key === notice.key) return;
+  await $.store.set('login-notice', { key: notice.key, by: state.sessionId });
+  await new Promise(resolve => { $.clock.after(LOGIN_CLAIM_MS, resolve); });
+  if (state.closed || record(await $.store.get('login-notice')).by !== state.sessionId) return;
+  const text = notice.kind === 'soon' ? `Your MainSequence session ends ${notice.when}. Sign in again to keep working.`
+    : `Your MainSequence session ended ${notice.when}. Sign in again from MainSequence.`;
+  // Desktop has no terminal notification channel; there the notice is a toast.
+  let sent = { isSent: false };
+  try { sent = await $.ui.notify(text, { title: 'MainSequence' }); } catch { /* an engine without notifications */ }
+  if (!sent?.isSent) $.ui.toast(text, { timeoutMs: 15000 });
+}
+
+/** Mirror the running operations of every session in Claude's status line. */
 function statusLine($, state) {
-  const running = state.operations.filter(op => op.status === 'running').length;
-  $.ui.status(running ? `MainSequence: ${running} running` : undefined);
+  const running = allOperations(state).filter(op => op.status === 'running').length, watch = state.releaseWatch;
+  const parts = [running ? `${running} running` : '', watch ? `deploying ${watch.name}${watch.stepsTotal ? ` ${watch.stepsDone}/${watch.stepsTotal}` : ''}` : ''].filter(Boolean);
+  $.ui.status(parts.length ? `MainSequence: ${parts.join(' · ')}` : undefined);
 }
 
 function devRequest(state, action, extra = {}) {
@@ -109,7 +199,8 @@ function devRequest(state, action, extra = {}) {
       values.environmentUid = f.mcpEnvironment;
     }
     if (['mcp-add', 'mcp-remove', 'mcp-tools', 'mcp-call'].includes(action)) values.releaseUid = state.selectedMcp;
-    if (action === 'mcp-discover') Object.assign(values, { search: f.mcpSearch, limit: 25, offset: 0 });
+    // Discovery rows are labelled with their repository's name by devtools; saved connections carry their names.
+    if (action === 'mcp-discover') Object.assign(values, { search: f.mcpSearch, limit: 25, offset: 0, enrichNames: true });
     if (action === 'mcp-call') {
       const args = JSON.parse(f.mcpArguments);
       if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Arguments must be a JSON object.');
@@ -129,18 +220,21 @@ async function runDev($, state, action, extra = {}) {
   if (action === 'mcp-discover') state.mcpOffset = domain.request.offset;
   const result = await execute($, state, domain);
   if (state.closed || revision !== state.contextRevision) return result;
+  // The other sessions re-read what this changed: the machine login, the environment's connections, the local checkouts.
+  const changed = result.status === 'success' && !extra.dryRun && (['login', 'logout'].includes(action) ? 'auth' : ['mcp-add', 'mcp-remove'].includes(action) ? 'mcp' : action === 'setup' ? 'repositories' : '');
+  if (changed) void signal($, state, changed).catch(() => {});
   if (action === 'status') await identifyStatusFolder($, state, result);
   if (state.closed || revision !== state.contextRevision) return result;
   if (result.status === 'success' && ['mcp-add', 'mcp-remove'].includes(action)) await refreshTools($, state);
   if (result.status === 'success' && ['login', 'logout', 'refresh-token'].includes(action)) await execute($, state, devRequest(state, 'auth-status', { check: true }), true);
+  // Signing in again brings back the environment the sessions share.
+  if (result.status === 'success' && action === 'login' && !state.closed && revision === state.contextRevision) await loadEnvironments($, state);
+  if (result.status === 'success' && action === 'login' && !state.closed && state.tab === 'Home') void loadOnboarding($, state).catch(() => {});
   if (result.status === 'success' && !extra.dryRun && ['sync', 'install', 'update-sdk', 'update-agents', 'install-skills', 'skills-sync', 'env-cleanup'].includes(action)) {
     await execute($, state, devRequest(state, 'status'), true);
     if (action === 'update-sdk' || action === 'install') await execute($, state, devRequest(state, 'sdk-status'), true);
   }
-  if (result.status === 'success' && action === 'logout') {
-    clearMcp($, state); state.fields.mcpEnvironment = ''; delete state.results['devtools.mcp-environments']; state.selectedLocal = ''; state.fields.repositoryUid = ''; state.fields.branch = '';
-    for (const key of ['devtools.repositories', 'projects.local-repositories', 'devtools.mcp-list', 'devtools.mcp-discover', 'devtools.mcp-tools']) delete state.results[key];
-  }
+  if (result.status === 'success' && action === 'logout') clearSignedOut($, state);
   if (result.status === 'success' && action === 'mcp-remove') state.toolsView = 'list';
   if (result.status === 'success' && action === 'setup') {
     await runProject($, state, 'local-repositories');
@@ -150,6 +244,13 @@ async function runDev($, state, action, extra = {}) {
   }
   update($);
   return result;
+}
+
+/** What a sign-out leaves: no environment, MCP connections or repositories of the account. */
+function clearSignedOut($, state) {
+  state.onboarding = null;
+  clearMcp($, state); state.fields.mcpEnvironment = ''; delete state.results['devtools.mcp-environments']; state.selectedLocal = ''; state.fields.repositoryUid = ''; state.fields.branch = '';
+  for (const key of ['devtools.repositories', 'projects.local-repositories', 'devtools.mcp-list', 'devtools.mcp-discover', 'devtools.mcp-tools']) delete state.results[key];
 }
 
 async function runProject($, state, action, extra = {}) {
@@ -165,14 +266,12 @@ async function runProject($, state, action, extra = {}) {
   const data = record(result.data);
   if (action === 'workspace-profile' && typeof data.organization === 'string') state.fields.organization = data.organization;
   if (action === 'pick-folder' && typeof data.path === 'string' && ['root', 'baseDir'].includes(destination)) {
-    state.editedSettings.add(destination); state.fields[destination] = data.path;
-    if (destination === 'baseDir') { clearOrganizationProjects($, state); state.contextRevision++; state.selectedLocal = ''; delete state.results['projects.local-repositories']; }
-    if (destination === 'root') {
-      state.contextRevision++; state.confirmation = null; delete state.results['devtools.status']; delete state.results['devtools.sdk-status'];
-      // A chosen repository folder opens like any other: status, then which repository it is.
-      await openCode($, state, { root: data.path }, state.tab === 'Code');
-    }
+    state.editedSettings.add(destination); applyField($, state, destination, data.path);
+    if (destination === 'baseDir') { shareSettings($, state); shareFolder($, state); }
+    // A chosen repository folder opens like any other: status, then which repository it is.
+    if (destination === 'root') await openCode($, state, { root: data.path }, state.tab === 'Code');
   }
+  if (action === 'delete-local') void signal($, state, 'repositories').catch(() => {});
   if (action === 'delete-local-preview') state.confirmation = { title: 'Permanently delete local repository', detail: `${data.root}\n${data.warning || ''}`,
     callback: () => runProject($, state, 'delete-local', { ...values, confirmation: data.confirmation }) };
   if (action === 'docker-preview') state.confirmation = { title: 'Build Docker image', detail: `${data.root}\n${(data.args || []).join(' ')}`,
@@ -196,23 +295,18 @@ function apiBlock(block) {
   return { type: 'text', text: clean(JSON.stringify({ ...rest, ...(binary ? { omitted: 'binary content' } : {}) })) };
 }
 
-/** Claude accepts a registered tool's result as text, content blocks or nothing: never a bare object. */
+/** Claude accepts a registered tool's result as text, content blocks or nothing: never a bare object.
+ * A project tool's result arrives from the worker already shaped by devtools (`mcp-tool-call`: the remote
+ * blocks, then a JSON block with summary, effects, error and structuredContent; devtools ADR 0004); this
+ * only converts the blocks. A host tool's own blocks pass the same way, and a bare ActionResult becomes
+ * one JSON text block. */
 export function toolResult(value) {
   const result = publicValue(value);
   const data = record(result?.data);
-  const blocks = Array.isArray(data.content) ? data.content.filter(block => block && typeof block === 'object' && typeof block.type === 'string') : null;
-  const extra = { summary: result?.summary, ...(result?.effects ? { effects: result.effects } : {}), ...(result?.error ? { error: result.error } : {}),
-    ...(data.structuredContent !== undefined ? { structuredContent: data.structuredContent } : {}) };
-  const content = blocks?.length ? [...blocks, ...(result?.status !== 'success' || data.structuredContent !== undefined ? [{ type: 'text', text: JSON.stringify(extra) }] : [])]
-    : [{ type: 'text', text: JSON.stringify(blocks ? extra : result) }];
-  return { result: content.map(apiBlock), ...(result?.status !== 'success' ? { isError: true } : {}) };
-}
-
-function toolName(backend, environment, release, name) {
-  const value = `${backend}:${environment}:${release}:${name}`;
-  let hash = 2166136261;
-  for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619) >>> 0;
-  return `ms_${String(name).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 42)}_${hash.toString(16)}`;
+  const blocks = Array.isArray(data.content) ? data.content.filter(block => block && typeof block === 'object' && typeof block.type === 'string') : [];
+  const content = blocks.length ? blocks
+    : [{ type: 'text', text: JSON.stringify(Array.isArray(data.content) ? { summary: result?.summary, ...(result?.error ? { error: result.error } : {}) } : result) }];
+  return { result: content.map(apiBlock), ...(result?.status !== 'success' || data.isError === true ? { isError: true } : {}) };
 }
 
 function refreshTools($, state) {
@@ -230,11 +324,14 @@ function ensureInitialized($, state) {
   return state.initPromise;
 }
 
-/** A desktop render or a tool call proves the session is live even when session.start named no surface (SDK-hosted Desktop, reloads). */
+/** A desktop render or a tool call proves the session is live even when session.start named no surface (SDK-hosted Desktop, reloads).
+ * Desktop draws a session again when the person switches to it: the draw reads what the other sessions changed. */
 function wakeOnDesktop($, state, e) {
   if (e.surface !== 'desktop' || state.paneFault) return;
   if (!state.booted && !state.booting) { void ensureBoot($, state, e); return; }
+  if (state.booted) void syncCwd($, state).catch(() => {});
   if (state.booted && !state.initPromise) void ensureInitialized($, state);
+  else void syncShared($, state);
 }
 
 async function toolsReady($, state) {
@@ -250,49 +347,53 @@ async function toolsReady($, state) {
 
 async function refreshToolsNow($, state) {
   const revision = state.contextRevision;
-  // Tools registered by the previous run stay registered with Claude. A saved connection
-  // whose catalog cannot be read right now (a backend restart, a network blip) keeps its
-  // earlier tools until a later refresh reads it; a removed connection loses them here.
+  // Tools registered by the previous run stay registered with Claude. Names, definitions and
+  // bindings come from devtools' shared project-tool registry (ADR 0004): its catalog file keeps
+  // a connection's earlier tools while its catalog cannot be read (a backend restart, a network
+  // blip) and names it; a removed connection loses them there. Removed names are refused below.
   const previous = state.mcpTools;
   state.mcpTools = {};
   if (!state.fields.mcpEnvironment || state.preferencesLoading) return;
   const environmentUid = state.fields.mcpEnvironment;
-  const kept = (test) => Object.fromEntries(Object.entries(previous).filter(([, entry]) => entry.environmentUid === environmentUid && test(entry)));
+  const kept = () => Object.fromEntries(Object.entries(previous).filter(([, entry]) => entry.environmentUid === environmentUid));
+  // The pane lists the environment's connections from this listing.
   const listed = await execute($, state, devRequest(state, 'mcp-list'), true);
   if (state.closed || revision !== state.contextRevision) return;
-  if (listed.status !== 'success') { state.mcpTools = kept(() => true); state.results['mcp.registration'] = publicValue(listed); update($); }
+  if (listed.status !== 'success') { state.mcpTools = kept(); state.results['mcp.registration'] = publicValue(listed); update($); }
   else {
-    const next = {};
-    const unavailable = [];
-    let retained = 0;
-    for (const connection of rows(listed.data)) {
-      if (connection.mcp_connection?.organization_environment_uid !== environmentUid) continue;
-      const releaseUid = connection.resource_release_uid;
-      const backend = connection.backend;
-      const answer = await execute($, state, request('devtools', 'mcp-tools', { backend, environmentUid, releaseUid }), true);
+    // The first registration of an environment comes from the shared catalog file at once, before
+    // any connection is read; the forced read that follows brings it up to date. Later refreshes
+    // (connect, disconnect, Re-register) read the connections directly.
+    const cold = !Object.keys(kept()).length;
+    const registered = new Map();
+    let any = false;
+    for (const step of cold ? [{}, { refresh: 'force' }] : [{ refresh: 'force' }]) {
+      const answer = await execute($, state, devRequest(state, 'mcp-catalog', step), true);
       if (state.closed || revision !== state.contextRevision) return;
-      if (answer.status !== 'success') {
-        const earlier = kept(entry => entry.backend === backend && entry.releaseUid === releaseUid);
-        Object.assign(next, earlier); retained += Object.keys(earlier).length;
-        unavailable.push(mcpDisplayName(connection)); continue;
-      }
-      for (const tool of rows(record(answer.data).tools).slice(0, 80)) {
-        const name = toolName(backend, environmentUid, releaseUid, tool.name);
-        const full = `mcp__${$.plugin.name}__${name}`;
-        next[full] = { backend, environmentUid, releaseUid, tool: tool.name };
-        await $.tool.register({ name, description: clean(`MainSequence ${mcpDisplayName(connection)} [${environmentLabel(state)}]: ${tool.description || tool.name}`), inputSchema: record(tool.inputSchema) });
+      const data = record(answer.data);
+      const definitions = Array.isArray(data.definitions) ? data.definitions : answer.status === 'success' ? [] : null;
+      if (!definitions) { if (!any) state.mcpTools = kept(); state.results['mcp.registration'] = publicValue(answer); update($); continue; }
+      const bindings = record(data.bindings), next = {};
+      for (const definition of definitions) {
+        const binding = record(bindings[definition.name]);
+        if (typeof definition.name !== 'string' || !definition.name || typeof binding.tool !== 'string') continue;
+        const full = `mcp__${$.plugin.name}__${definition.name}`;
+        next[full] = { backend: binding.backend, environmentUid: binding.environmentUid, releaseUid: binding.releaseUid, tool: binding.tool };
+        const spec = { name: definition.name, description: clean(definition.description || definition.name), inputSchema: record(definition.inputSchema) };
+        const identity = JSON.stringify(spec);
+        if (registered.get(spec.name) === identity) continue;
+        registered.set(spec.name, identity);
+        await $.tool.register(spec);
         if (state.closed || revision !== state.contextRevision) return;
       }
+      state.mcpTools = next; any = true;
+      const count = Object.keys(next).length, unavailable = rows(data.unavailable).map(clean), retained = Number(data.retained) || 0;
+      state.results['mcp.registration'] = answer.status !== 'success' ? publicValue(answer) : { schemaVersion: 1, action: 'mcp-registration', status: 'success',
+        summary: !unavailable.length ? `${count} MainSequence tools available from the next prompt.`
+          : `${count} MainSequence tools available from the next prompt. ${unavailable.join(', ')} could not be read now${retained ? '; its earlier tools stay registered' : ''}. Refresh to try again.`,
+        data: { unavailable, retained } };
+      update($);
     }
-    // Removed servers' previously registered names are refused by the handler below.
-    if (state.closed || revision !== state.contextRevision) return;
-    state.mcpTools = next;
-    const count = Object.keys(next).length;
-    state.results['mcp.registration'] = { schemaVersion: 1, action: 'mcp-registration', status: 'success',
-      summary: !unavailable.length ? `${count} MainSequence tools available from the next prompt.`
-        : `${count} MainSequence tools available from the next prompt. ${unavailable.join(', ')} could not be read now${retained ? '; its earlier tools stay registered' : ''}. Refresh to try again.`,
-      data: { unavailable, retained } };
-    update($);
   }
   // The deployment status tool is registered once per environment selection. It reads only, and the
   // handler denies it while no environment is selected, so a failed MCP listing must not withhold it.
@@ -300,13 +401,21 @@ async function refreshToolsNow($, state) {
     inputSchema: { type: 'object', properties: { repository: { type: 'string', description: 'MainSequence repository name or uid; defaults to the session folder\'s repository' },
       branch: { type: 'string', description: 'Branch name; defaults to the checked-out branch' }, runUid: { type: 'string', description: 'A deployment or workflow run uid, instead of repository and branch' },
       logs: { type: 'boolean', description: 'Include the last 80 log lines of the first failed step' } }, additionalProperties: false } });
+  await $.tool.register({ name: RELEASE_TOOL, description: clean(`MainSequence releases [${environmentLabel(state)}]: read-only, never deploys. The deployment history of resource releases (APIs, agents, static sites), as in Command Center; never workflow runs, Jobs or image builds. action "history": those deployments newest first with repository, branch, commit, date, state, stages and duration (default the last day; pass days 7, 30 or 90 for longer history); "active": what is deploying now; "wait": wait up to 120 s for a deployment to finish, and call again while it is still running.`),
+    inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['history', 'active', 'wait'] },
+      release: { type: 'string', description: 'history and wait: the release name or uid; names repeat across repositories' },
+      runUid: { type: 'string', description: 'wait: a deployment uid; defaults to the release\'s deployment in progress' },
+      kind: { type: 'string', enum: ['fastapi', 'harness_agent', 'static_site'], description: 'history: only deployments of this kind of release' },
+      thisRepository: { type: 'boolean', description: 'only this session checkout\'s repository branch' },
+      days: { type: 'integer', minimum: 1, maximum: 90, description: 'history: the window in days, default 1' },
+      timeoutSeconds: { type: 'integer', minimum: 1, maximum: 120, description: 'wait: how long to wait, default 120' } }, required: ['action'], additionalProperties: false } });
 }
 
 function environmentLabel(state) {
   return rows(state.results['devtools.mcp-environments']?.data).find(row => row.uid === state.fields.mcpEnvironment)?.name || state.fields.mcpEnvironment;
 }
 function clearMcp($, state) {
-  clearAgents($, state); clearOrganizationProjects($, state); clearDeployments($, state);
+  clearAgents($, state); clearOrganizationProjects($, state); clearDeployments($, state); clearReleases($, state);
   state.contextRevision++; state.mcpTools = {}; state.selectedMcp = ''; state.confirmation = null; state.toolsView = 'list';
   state.fields.mcpTool = ''; state.mcpOffset = 0;
   for (const key of ['mcp-tool', 'mcp-environment']) delete state.selectPages[key];
@@ -321,7 +430,11 @@ async function selectEnvironment($, state, uid, persist = true) {
   state.environmentSelections[backend] = uid;
   if (persist) {
     const previous = record(await $.store.get('mcp-environments'));
-    if (revision === state.contextRevision && !state.closed) await $.store.set('mcp-environments', { ...previous, [backend]: uid });
+    if (revision === state.contextRevision && !state.closed) {
+      const selections = { ...previous, [backend]: uid };
+      await $.store.set('mcp-environments', selections);
+      state.environmentSelections = selections; state.shared.environments = JSON.stringify(selections);
+    }
   }
   if (!uid || revision !== state.contextRevision || state.closed) return;
   // A slow connected server must not hold the directory behind tool registration.
@@ -337,16 +450,60 @@ async function loadEnvironments($, state) {
     const result = await execute($, state, request('devtools', 'mcp-environments', { backend: state.fields.backend }), true);
     if (revision !== state.contextRevision || state.closed) return;
     if (result.status !== 'success') { clearMcp($, state); state.fields.mcpEnvironment = ''; return; }
-    const selected = state.fields.mcpEnvironment || state.environmentSelections[state.fields.backend];
+    // The shared selection wins: another session may have chosen a different environment since this one did.
+    const selected = state.environmentSelections[state.fields.backend] || state.fields.mcpEnvironment;
     const uid = rows(result.data).some(row => row.uid === selected) ? selected : '';
     state.environmentsLoading = false; update($);
     await selectEnvironment($, state, uid, false);
   } finally { state.environmentsLoading = false; update($); }
 }
 
-function actionsFor($, state) {
+function selectTab($, state, tab) {
+  if (!VIEWS.includes(tab)) return;
+  state.tab = tab; state.confirmation = null;
+  // Remote-run polling and the agent icon re-check follow the section: timers for what is no longer shown are cancelled here.
+  syncDeploymentPolling($, state); syncReleasePolling($, state); syncAgentIconPolling($, state); update($);
+  loadTab($, state);
+}
+/** What the open section draws and has not loaded yet. */
+function loadTab($, state) {
+  const tab = state.tab;
   const background = work => { void Promise.resolve(work).catch(() => $.ui.toast('The action could not complete. Check Activity and diagnostics.')); };
-  return {
+  // While startup is still resolving the session, initializeWorkspace loads the
+  // environments for whichever section is open; a second load here would clear
+  // and refetch agents, tools and icons.
+  if (['Projects', 'Tools', 'Agents', 'Releases'].includes(tab) && !state.results['devtools.mcp-environments']) { if (!state.initializing) background(loadEnvironments($, state)); }
+  else if (tab === 'Agents' && !state.results['devtools.agents-list']) background(loadAgents($, state));
+  if (tab === 'Projects' && state.fields.mcpEnvironment && !state.projectPage) background(loadOrganizationProjects($, state));
+  if (tab === 'Code' && !state.results['devtools.repositories'] && !state.repositoriesLoading) background(loadRepositories($, state));
+  if (tab === 'Home' || tab === 'Code') background(ensureLatestDeployments($, state));
+  if (tab === 'Home' && state.paneOpen) background(loadOnboarding($, state));
+  if (tab === 'Releases' && state.fields.mcpEnvironment && !state.releases && !state.releasesLoading) background(loadReleases($, state));
+}
+
+/** A field edit: the shared settings and the session's own operation target clear what depended on them. */
+function applyField($, state, key, value) {
+  if (!Object.hasOwn(state.fields, key)) return;
+  state.fields[key] = String(value);
+  if (key === 'repositoryUid') state.fields.branch = '';
+  if (['branch', 'baseDir'].includes(key)) state.confirmation = null;
+  if (key === 'backend') {
+    state.selectPages = {};
+    clearMcp($, state); state.fields.mcpEnvironment = '';
+    state.contextRevision++; state.codeDetail = null;
+    state.fields.repositoryUid = ''; state.fields.branch = ''; state.fields.organization = ''; state.selectedLocal = '';
+    for (const resultKey of Object.keys(state.results)) delete state.results[resultKey];
+    state.selectedMcp = ''; state.mcpTools = {}; state.confirmation = null;
+  }
+  if (key === 'baseDir') { clearOrganizationProjects($, state); state.contextRevision++; state.selectedLocal = ''; delete state.results['projects.local-repositories']; }
+  if (key === 'root' || key === 'projectType') { state.contextRevision++; state.confirmation = null; }
+  if (key === 'root' || key === 'projectType' || key === 'backend') { delete state.results['devtools.status']; delete state.results['devtools.sdk-status']; }
+}
+
+function actionsFor($, state) {
+  // Every action is the person's: what it changes on screen is published for the other sessions, also once its work settles.
+  const background = work => { void Promise.resolve(work).catch(() => $.ui.toast('The action could not complete. Check Activity and diagnostics.')).finally(() => shareView($, state)); };
+  const actions = {
     open: () => background(openPane($, state)),
     retryPane: () => { state.paneFault = null; update($); if (!state.booted) background(ensureBoot($, state, { surface: 'desktop' })); },
     selectPage: (key, page) => { state.selectPages[key] = page; update($); },
@@ -362,20 +519,10 @@ function actionsFor($, state) {
         callback: () => runDev($, state, 'setup', input) };
       update($);
     },
-    tab: tab => {
-      if (!VIEWS.includes(tab)) return;
-      state.tab = tab; state.confirmation = null;
-      // Remote-run polling follows the section: timers for a run no longer shown are cancelled here.
-      syncDeploymentPolling($, state); update($);
-      // While startup is still resolving the session, initializeWorkspace loads the
-      // environments for whichever section is open; a second load here would clear
-      // and refetch agents, tools and icons.
-      if (['Projects', 'Tools', 'Agents'].includes(tab) && !state.results['devtools.mcp-environments']) { if (!state.initializing) background(loadEnvironments($, state)); }
-      else if (tab === 'Agents' && !state.results['devtools.agents-list']) background(loadAgents($, state));
-      if (tab === 'Projects' && state.fields.mcpEnvironment && !state.projectPage) background(loadOrganizationProjects($, state));
-      if (tab === 'Code' && !state.results['devtools.repositories'] && !state.repositoriesLoading) background(loadRepositories($, state));
-      if (tab === 'Home' || tab === 'Code') background(ensureLatestDeployments($, state));
-    },
+    tab: tab => selectTab($, state, tab),
+    onboarding: (stepKey, action) => background(onboardingAction($, state, stepKey, action)),
+    askOnboarding: stepKey => background(askOnboarding($, state, stepKey)),
+    refreshOnboarding: () => background(loadOnboarding($, state)),
     openCode: target => background(openCode($, state, target)),
     openFolder: expected => background(openFolder($, state, expected)),
     closeCode: () => { state.codeDetail = null; state.confirmation = null; syncDeploymentPolling($, state); update($); },
@@ -388,12 +535,19 @@ function actionsFor($, state) {
     deployLogsOlder: () => { const logs = state.deployLogs; if (logs?.previous.length) background(loadDeploymentLogs($, state, { cursor: logs.previous.at(-1), previous: logs.previous.slice(0, -1) })); },
     refreshDeployments: () => background(refreshDeployments($, state)),
     moreDeployments: () => background(loadDeploymentList($, state, { offset: state.deployList?.entries.length || 0, limit: 25 })),
+    releasesKind: kind => { state.releaseKind = ['fastapi', 'harness_agent', 'static_site'].includes(kind) ? kind : ''; background(loadReleases($, state)); },
+    releasesMine: () => { state.releaseMine = !state.releaseMine; background(loadReleases($, state)); },
+    releaseDays: days => { if (!RELEASE_DAYS.includes(days) || state.releaseDays === days) return; state.releaseDays = days; background(loadReleases($, state, { reading: `Loading the ${windowText(days)}` })); },
+    refreshReleases: () => background(refreshReleases($, state, 'Refreshing deployment history')),
+    moreReleases: () => background(loadReleases($, state, { offset: state.releases?.results.length || 0, reading: 'Loading more deployments' })),
+    watchRelease: uid => background(watchRelease($, state, uid)),
+    openReleaseDeployment: uid => background(openDeployment($, state, uid, 'deployment_run', 'releases')),
     codeFilter: value => { state.codeFilter = value === 'local' ? 'local' : 'all'; update($); },
     checkHomeStatus: () => background(openCode($, state, { root: state.cwd }, false)),
     showProjectList: () => { state.projectListView = true; update($); },
     openAddMcp: () => { state.toolsView = 'add'; state.confirmation = null; update($); if (!state.results['devtools.mcp-discover']) background(runDev($, state, 'mcp-discover', { offset: 0 })); },
     closeTool: () => { state.toolsView = 'list'; state.confirmation = null; update($); },
-    openTool: uid => { state.selectedMcp = uid; state.toolsView = 'detail'; state.confirmation = null; state.fields.mcpTool = ''; delete state.selectPages['mcp-tool']; delete state.results['devtools.mcp-tools']; delete state.results['devtools.mcp-call']; update($); background(runDev($, state, 'mcp-tools')); },
+    openTool: uid => background(openTool($, state, uid)),
     connectMcp: (uid, name) => { state.selectedMcp = uid; state.confirmation = { title: 'Connect MCP', detail: `Connect ${name} in ${environmentLabel(state)} and register its tools for Claude.`, callback: () => runDev($, state, 'mcp-add') }; update($); },
     disconnectMcp: (uid, name) => { state.selectedMcp = uid; state.confirmation = { title: 'Disconnect MCP', detail: `Disconnect ${name} from ${environmentLabel(state)}. Its tools stop being available to Claude.`, callback: () => runDev($, state, 'mcp-remove') }; update($); },
     askAgent: (uid, message) => background(talkToAgent($, state, uid, false, message)),
@@ -406,7 +560,8 @@ function actionsFor($, state) {
       await saveBinding($, state, binding); refresh($);
     })()),
     refreshEnvironments: () => background(loadEnvironments($, state)),
-    refreshAgents: () => { state.agentIconTimes = {}; background(loadAgents($, state)); },
+    refreshAgents: () => { state.agentIconTimes = {}; state.agentIconPolls = 0; background(loadAgents($, state, 0, true)); },
+    searchAgents: () => background(loadAgents($, state)),
     nextAgents: () => background(loadAgents($, state, state.agentOffset + 25)),
     previousAgents: () => background(loadAgents($, state, Math.max(0, state.agentOffset - 25))),
     agentDetails: uid => background(getAgent($, state, uid).then(result => { if (result) { state.agentDetail = result.agent; state.tab = 'Agents'; update($); } })),
@@ -420,6 +575,7 @@ function actionsFor($, state) {
     newAgentConversation: uid => { state.confirmation = { title: 'Start a new agent conversation', detail: 'The agent starts a separate conversation. An earlier request may still be running; this does not cancel it.', callback: () => talkToAgent($, state, uid, true) }; update($); },
     selectEnvironment: uid => background(selectEnvironment($, state, uid)),
     toggle: key => { state.expanded[key] = !state.expanded[key]; update($); },
+    retryRuntime: () => { state.runtimeProblem = ''; state.initPromise = null; void ensureInitialized($, state); },
     refreshOrganizationProjects: () => background(loadOrganizationProjects($, state)),
     nextProjects: () => background(loadOrganizationProjects($, state, (state.projectPage?.offset || 0) + 25)),
     previousProjects: () => background(loadOrganizationProjects($, state, Math.max(0, (state.projectPage?.offset || 0) - 25))),
@@ -429,22 +585,10 @@ function actionsFor($, state) {
     openOrganizationWorkspace: () => background(openOrganizationWorkspace($, state)),
     refreshRepositories: () => background(loadRepositories($, state)),
     field: (key, value) => {
-      if (Object.hasOwn(state.fields, key)) {
-        state.editedSettings.add(key);
-        state.fields[key] = String(value);
-        if (key === 'repositoryUid') state.fields.branch = '';
-        if (['branch', 'baseDir'].includes(key)) state.confirmation = null;
-        if (key === 'backend') {
-          state.selectPages = {};
-          clearMcp($, state); state.fields.mcpEnvironment = '';
-          state.contextRevision++; state.codeDetail = null;
-          state.fields.repositoryUid = ''; state.fields.branch = ''; state.fields.organization = ''; state.selectedLocal = '';
-          for (const resultKey of Object.keys(state.results)) delete state.results[resultKey];
-          state.selectedMcp = ''; state.mcpTools = {}; state.confirmation = null;
-        }
-        if (key === 'baseDir') { clearOrganizationProjects($, state); state.contextRevision++; state.selectedLocal = ''; delete state.results['projects.local-repositories']; }
-        if (key === 'root' || key === 'projectType') { state.contextRevision++; state.confirmation = null; }
-        if (key === 'root' || key === 'projectType' || key === 'backend') { delete state.results['devtools.status']; delete state.results['devtools.sdk-status']; }
+      if (Object.hasOwn(state.fields, key) && state.fields[key] !== String(value)) {
+        state.editedSettings.add(key); applyField($, state, key, value);
+        if (SHARED_SETTINGS.includes(key)) shareSettings($, state);
+        if (key === 'baseDir') shareFolder($, state);
       }
       update($);
     },
@@ -453,11 +597,37 @@ function actionsFor($, state) {
     refreshTools: () => background(refreshTools($, state)),
     confirm: (title, detail, callback) => { state.confirmation = { title, detail, callback }; update($); },
     dismiss: () => { state.confirmation = null; update($); },
+    hideLoginBand: () => { state.loginBandHidden = state.loginNotice?.key || ''; update($); },
     accept: () => { const confirmation = state.confirmation; state.confirmation = null; update($); if (confirmation) background(confirmation.callback()); },
     cancel: id => { const op = state.operations.find(value => value.id === id); if (op?.cancel) { op.progress = 'Cancelling…'; background(op.cancel()); update($); } },
-    saveSettings: () => background(saveSettings($, state)),
+    // The page the sign-in opened, for a browser other than the default one. Where the surface has no
+    // clipboard the link is shown instead, to select and copy by hand.
+    copySignInLink: press => background((async () => {
+      const op = signInWaiting(state);
+      if (!op) return;
+      let copied = false;
+      try { copied = (await $.ui.copy({ text: op.browser.url, ...(press?.surface ? { surface: press.surface } : {}) }))?.isCopied === true; } catch { /* an engine without a clipboard */ }
+      if (copied)$.ui.toast('Sign-in link copied. Paste it into your browser\'s address bar.');
+      else { op.browser.shown = true; update($); }
+    })()),
+    checkPlugin: () => background(checkPlugin($, state)),
+    updatePlugin: () => {
+      const plugin = state.plugin;
+      if (!plugin.updateSupported) { state.pluginHelp = "This session can't run Claude's plugin updater, or MainSequence was not installed from the mainsequence-desktop marketplace."; update($); return; }
+      state.confirmation = { title: 'Update MainSequence', detail: `Claude refreshes the mainsequence-desktop marketplace and installs MainSequence ${plugin.latest}. This session keeps ${plugin.running} until you start a new Code session.`,
+        callback: () => updatePlugin($, state) };
+      update($);
+    },
+    closePluginHelp: () => { state.pluginHelp = ''; update($); },
     attachWorkspace: () => background(attachWorkspace($, state)),
   };
+  return Object.fromEntries(Object.entries(actions).map(([name, action]) => [name, (...args) => { const answer = action(...args); shareView($, state); return answer; }]));
+}
+
+async function openTool($, state, uid) {
+  state.selectedMcp = uid; state.toolsView = 'detail'; state.confirmation = null; state.fields.mcpTool = '';
+  delete state.selectPages['mcp-tool']; delete state.results['devtools.mcp-tools']; delete state.results['devtools.mcp-call']; update($);
+  await runDev($, state, 'mcp-tools');
 }
 
 /** Open a repository detail. A local folder becomes the operation target; a remote one offers setup. */
@@ -483,11 +653,239 @@ async function openCode($, state, target, show = true) {
   } else await ensureLatestDeployments($, state);
 }
 
-async function saveSettings($, state) {
+// One MainSequence across sessions. Settings, the environment, the screen and Activity live in the plugin
+// store, which every session reads from disk and writes one key at a time under the store's file lock
+// (verified in 2.1.308). A session reads them again when the pane opens or draws, while it is open, and
+// before a MainSequence tool runs; there is no change event. Only the This session card is the session's own.
+const SYNC_INTERVAL_MS = 2000, SYNC_MIN_MS = 1000, SETTINGS_WRITE_MS = 800, VIEW_WRITE_MS = 300, ACTIVITY_WRITE_MS = 500, ACTIVITY_HEARTBEAT_MS = 60000;
+const SIGNALS = ['auth', 'mcp', 'repositories'];
+
+/** Typing settles before the settings reach the other sessions. */
+function shareSettings($, state) {
+  state.settingsTimer?.cancel();
+  state.settingsTimer = $.clock.after(SETTINGS_WRITE_MS, () => { state.settingsTimer = null; void writeSettings($, state).catch(() => {}); });
+}
+async function writeSettings($, state) {
+  // Unknown fields of older plugin versions are kept.
   const saved = record(await $.store.get('settings'));
-  await $.store.set('settings', { ...saved, backend: state.fields.backend, baseDir: state.fields.baseDir,
-    organization: state.fields.organization, nodePath: state.fields.nodePath, commandCenterUrl: state.fields.commandCenterUrl });
-  $.ui.toast('MainSequence settings saved.');
+  const value = { ...saved, ...Object.fromEntries(SHARED_SETTINGS.map(key => [key, state.fields[key]])) };
+  await $.store.set('settings', value);
+  state.savedSettings = value; state.shared.settings = JSON.stringify(value);
+}
+
+// The repositories folder is the one the mainsequence CLI and the Codex plugin keep (`mainsequence_path` in
+// the CLI's configuration), so every tool sets repositories up in one tree. Claude's copy in the plugin store
+// only carries an edit to the other Claude sessions at once: startup and a pane open read the shared folder,
+// and an edit is saved into it once typing settles.
+const FOLDER_WRITE_MS = 800, FOLDER_REREAD_MS = 10_000;
+function shareFolder($, state) {
+  state.folderTimer?.cancel();
+  state.folderTimer = $.clock.after(FOLDER_WRITE_MS, () => { state.folderTimer = null; void saveFolder($, state).catch(() => {}); });
+}
+async function saveFolder($, state) {
+  const baseDir = state.fields.baseDir.trim();
+  if (!baseDir || state.closed) return;
+  const result = await execute($, state, request('projects', 'workspace-folder', { baseDir }), true);
+  if (result.status === 'success' && typeof result.data?.baseDir === 'string') state.sharedFolder = result.data.baseDir;
+  update($);
+}
+/** A folder changed in Codex or the CLI reaches this session; the other Claude sessions follow through the store. */
+async function readSharedFolder($, state) {
+  if (state.folderTimer || state.closed) return;
+  // A pane drawn right after startup or another read has nothing newer to find.
+  const now = await $.clock.now();
+  if (now - state.folderReadAt < FOLDER_REREAD_MS) return;
+  state.folderReadAt = now;
+  const result = await execute($, state, request('projects', 'workspace-preferences'), true);
+  const shared = record(result.data);
+  if (result.status !== 'success' || !shared.baseDirSaved || typeof shared.baseDir !== 'string' || shared.baseDir === state.sharedFolder || state.folderTimer || state.closed) return;
+  state.sharedFolder = shared.baseDir;
+  if (shared.baseDir !== state.fields.baseDir) { applyField($, state, 'baseDir', shared.baseDir); shareSettings($, state); update($); }
+}
+
+function shareView($, state) {
+  if (!state.booted || state.closed || state.viewTimer) return;
+  state.viewTimer = $.clock.after(VIEW_WRITE_MS, () => { state.viewTimer = null; void writeView($, state).catch(() => {}); });
+}
+async function writeView($, state) {
+  const view = viewSnapshot(state), json = JSON.stringify(view);
+  if (json === state.shared.view) return;
+  state.shared.view = json;
+  await $.store.set('pane-view', view);
+}
+
+function shareActivity($, state) {
+  if (!state.booted || state.closed || state.activityTimer || !state.sessionId) return;
+  state.activityTimer = $.clock.after(ACTIVITY_WRITE_MS, () => { state.activityTimer = null; void writeActivity($, state).catch(() => {}); });
+}
+/** This session's own operations under its own key, rewritten every minute while one runs so the others can tell it is alive. */
+async function writeActivity($, state, ended = false) {
+  const operations = state.operations.filter(publishedOperation).slice(-30);
+  if (!operations.length && !state.activityPublished) return;
+  const running = operations.some(op => op.status === 'running');
+  if (running && !ended && !state.activityHeartbeat) state.activityHeartbeat = $.clock.every(ACTIVITY_HEARTBEAT_MS, () => { void writeActivity($, state).catch(() => {}); });
+  if ((!running || ended) && state.activityHeartbeat) { state.activityHeartbeat.cancel(); state.activityHeartbeat = null; }
+  const entries = operations.map(op => ended && op.status === 'running' ? { ...activityEntry(op), status: 'cancelled', progress: 'The Claude session ended.' } : activityEntry(op));
+  state.activityPublished = true;
+  await $.store.set(`activity:${state.sessionId}`, { at: await $.clock.now(), session: basename(state.cwd), operations: entries });
+}
+
+/** Tells the other sessions to re-read what this one changed; a session ignores its own. */
+async function signal($, state, name) {
+  await $.store.set(`changed:${name}`, { at: await $.clock.now(), by: state.sessionId, backend: state.fields.backend, environmentUid: state.fields.mcpEnvironment });
+}
+
+/** Polls only while the pane is open; a draw of the pane or the footer also reads the store. */
+function syncSharedPolling($, state) {
+  const wanted = !state.closed && state.paneOpen && state.booted;
+  if (!wanted && state.syncTimer) { const timer = state.syncTimer; state.syncTimer = null; timer.cancel(); state.timers = state.timers.filter(item => item !== timer); }
+  if (wanted && !state.syncTimer) {
+    const timer = $.clock.every(SYNC_INTERVAL_MS, () => { void syncShared($, state); });
+    state.timers.push(timer); state.syncTimer = timer;
+  }
+}
+
+function syncShared($, state, force = false) {
+  if (state.syncing) return state.syncing;
+  if (!state.booted || state.closed || !state.ready || state.initializing || state.preferencesLoading) return Promise.resolve();
+  state.syncing = (async () => {
+    const now = await $.clock.now();
+    if (!force && now - state.syncedAt < SYNC_MIN_MS) return;
+    state.syncedAt = now;
+    await applyShared($, state, now);
+  })().catch(() => {}).finally(() => { state.syncing = null; });
+  return state.syncing;
+}
+
+async function applyShared($, state, now) {
+  let redraw = false;
+  // Settings first: a backend change clears everything that depended on the previous one.
+  const settings = record(await $.store.get('settings')), settingsJson = JSON.stringify(settings);
+  let backendChanged = false;
+  if (settingsJson !== state.shared.settings && !state.settingsTimer) {
+    state.shared.settings = settingsJson; state.savedSettings = settings;
+    for (const key of SHARED_SETTINGS) {
+      if (typeof settings[key] !== 'string' || !settings[key].trim() || settings[key] === state.fields[key]) continue;
+      applyField($, state, key, settings[key]); redraw = true;
+      if (key === 'backend') backendChanged = true;
+    }
+  }
+  if (state.closed) return;
+  if (backendChanged) { await execute($, state, devRequest(state, 'auth-status', { check: false }), true); loadTab($, state); }
+  // The environment of the backend. A load in flight picks the new selection up when it answers.
+  const selections = record(await $.store.get('mcp-environments')), selectionsJson = JSON.stringify(selections);
+  if ((selectionsJson !== state.shared.environments || backendChanged) && !state.closed) {
+    state.environmentSelections = selections;
+    const wanted = typeof selections[state.fields.backend] === 'string' ? selections[state.fields.backend] : '';
+    const listed = state.results['devtools.mcp-environments']?.status === 'success';
+    if (!state.environmentsLoading) {
+      state.shared.environments = selectionsJson;
+      if (wanted !== state.fields.mcpEnvironment) {
+        redraw = true;
+        if (listed && (!wanted || rows(state.results['devtools.mcp-environments'].data).some(row => row.uid === wanted))) await selectEnvironment($, state, wanted, false);
+        else if (wanted) await loadEnvironments($, state);
+      }
+    }
+  }
+  if (state.closed) return;
+  // What another session changed and this one shows: the login, the environment's connections, local checkouts.
+  const signals = {};
+  for (const name of SIGNALS) signals[name] = await $.store.get(`changed:${name}`);
+  const seen = state.shared.signals;
+  state.shared.signals = Object.fromEntries(SIGNALS.map(name => [name, JSON.stringify(signals[name] ?? null)]));
+  // The first read only learns what happened before this session looked.
+  for (const name of seen ? SIGNALS : []) {
+    const value = record(signals[name]);
+    if (seen[name] === state.shared.signals[name] || !value.by || value.by === state.sessionId || value.backend !== state.fields.backend || state.closed) continue;
+    redraw = true;
+    if (name === 'auth') {
+      const result = await execute($, state, devRequest(state, 'auth-status', { check: false }), true);
+      if (record(result.data).authenticated === false || result.error?.code === 'NOT_AUTHENTICATED') clearSignedOut($, state);
+      else if (state.results['devtools.mcp-environments']?.status !== 'success' && (state.environmentSelections[state.fields.backend] || ['Projects', 'Tools', 'Agents'].includes(state.tab))) await loadEnvironments($, state);
+    }
+    if (name === 'mcp' && value.environmentUid === state.fields.mcpEnvironment && state.fields.mcpEnvironment) await refreshTools($, state);
+    if (name === 'repositories' && state.results['projects.local-repositories'] && state.fields.baseDir && state.fields.organization) {
+      await execute($, state, request('projects', 'local-repositories', { root: state.fields.root || state.cwd, baseDir: state.fields.baseDir, organization: state.fields.organization,
+        repositories: rows(state.results['devtools.repositories']?.data).map(row => ({ uid: row.uid, name: row.code_repository_name || row.name })) }), true);
+    }
+  }
+  if (state.closed) return;
+  // The screen, unless this session is about to publish its own.
+  const view = await $.store.get('pane-view'), viewJson = JSON.stringify(view ?? null);
+  if (view && typeof view === 'object' && viewJson !== state.shared.view && !state.viewTimer) {
+    state.shared.view = viewJson; redraw = true;
+    await applyView($, state, view, viewJson);
+  }
+  // Activity: every other session's own key.
+  const published = [];
+  for (const key of await $.store.keys()) {
+    if (!key.startsWith('activity:') || key === `activity:${state.sessionId}`) continue;
+    const entry = record(await $.store.get(key));
+    if (typeof entry.at !== 'number' || now - entry.at > ACTIVITY_KEEP_MS) { await $.store.delete(key); continue; }
+    published.push(entry);
+  }
+  const remote = remoteOperations(published, now);
+  if (JSON.stringify(remote) !== JSON.stringify(state.remoteOperations)) { state.remoteOperations = remote; statusLine($, state); redraw = true; }
+  if (redraw && !state.closed) update($);
+}
+
+const sharedCode = value => value && typeof value === 'object' ? { root: typeof value.root === 'string' ? value.root : '', repositoryUid: String(value.repositoryUid || '') } : null;
+/** Draw what another session shows. Its open details name projects, connections, agents and runs of one backend and
+ * environment, so they apply only while this session has the same selection; the section and searches always do. */
+async function applyView($, state, value, json) {
+  const view = record(value), search = record(view.search), work = [];
+  const searched = new Set(SEARCH_FIELDS.filter(([key, field]) => typeof search[key] === 'string' && search[key] !== state.fields[field]).map(([key, field]) => {
+    state.fields[field] = clean(search[key]).slice(0, 200); return key;
+  }));
+  if (view.codeFilter === 'all' || view.codeFilter === 'local') state.codeFilter = view.codeFilter;
+  const scoped = view.context === context(state), shown = () => state.shared.view === json && view.context === context(state) && !state.closed;
+  const hadProjects = !!state.projectPage, hadAgents = !!state.results['devtools.agents-list'];
+  // The section first: what it loads by itself is not loaded twice below.
+  if (VIEWS.includes(view.tab) && view.tab !== state.tab) selectTab($, state, view.tab);
+  if (scoped) {
+    const code = sharedCode(view.code);
+    if (JSON.stringify(code) !== JSON.stringify(sharedCode(state.codeDetail))) {
+      state.codeDetail = code; state.confirmation = null;
+      if (code) work.push(openCode($, state, code, false)); else syncDeploymentPolling($, state);
+    }
+    const deploy = record(view.deploy), origin = ['home', 'list', 'code', 'releases'].includes(deploy.origin) ? deploy.origin : 'code';
+    if (deploy.view === 'list' && state.deployView !== 'list') work.push(openDeploymentList($, state, origin));
+    else if (deploy.view === 'detail' && (state.deployView !== 'detail' || state.deployDetail?.uid !== deploy.uid)) work.push(openDeployment($, state, deploy.uid, deploy.kind, origin));
+    else if (!view.deploy && state.deployView) {
+      state.deployView = ''; state.deployHistory = []; state.deployDetail = null; state.deployLogs = null; state.deployStep = ''; syncDeploymentPolling($, state);
+    }
+    const project = record(view.project), projectUid = typeof project.uid === 'string' ? project.uid : '';
+    state.projectListView = !!project.list;
+    if (hadProjects && (searched.has('project') || (Number(state.projectPage?.offset) || 0) !== (Number(project.offset) || 0))) work.push(loadOrganizationProjects($, state, Number(project.offset) || 0));
+    if (projectUid !== state.selectedProject) {
+      if (uuid(projectUid)) work.push(chooseOrganizationProject($, state, projectUid, true));
+      else if (!projectUid) {
+        state.projectDetailRevision++; state.selectedProject = ''; state.projectDetail = null; state.projectWorkspace = null; state.projectOpenMessage = ''; state.projectError = '';
+      }
+    }
+    const releases = record(view.releases);
+    let listChanged = false;
+    if (typeof releases.kind === 'string' && ['', 'fastapi', 'harness_agent', 'static_site'].includes(releases.kind) && (releases.kind !== state.releaseKind || !!releases.mine !== state.releaseMine)) {
+      state.releaseKind = releases.kind; state.releaseMine = !!releases.mine; listChanged = true;
+    }
+    if (RELEASE_DAYS.includes(releases.days) && releases.days !== state.releaseDays) { state.releaseDays = releases.days; listChanged = true; }
+    if (listChanged && state.releases) work.push(loadReleases($, state));
+    const tools = record(view.tools);
+    if (tools.view === 'detail' && typeof tools.uid === 'string' && tools.uid && (state.toolsView !== 'detail' || state.selectedMcp !== tools.uid)) work.push(openTool($, state, tools.uid));
+    else if (tools.view === 'add' && state.toolsView !== 'add') { state.toolsView = 'add'; if (!state.results['devtools.mcp-discover'] || searched.has('mcp')) work.push(runDev($, state, 'mcp-discover', { offset: 0 })); }
+    else if (tools.view === 'list' && state.toolsView !== 'list') state.toolsView = 'list';
+    else if (tools.view === 'add' && searched.has('mcp')) work.push(runDev($, state, 'mcp-discover', { offset: 0 }));
+    const agent = record(view.agent), agentUid = typeof agent.uid === 'string' ? agent.uid : '';
+    if (hadAgents && (searched.has('agent') || state.agentOffset !== (Number(agent.offset) || 0))) work.push(loadAgents($, state, Number(agent.offset) || 0));
+    if (!agentUid) state.agentDetail = null;
+    else if (state.agentDetail?.uid !== agentUid && uuid(agentUid)) work.push((async () => {
+      if (!state.agentAccount) await loadAgents($, state, Number(agent.offset) || 0);
+      const result = shown() ? await getAgent($, state, agentUid) : null;
+      if (result && shown()) state.agentDetail = result.agent;
+    })());
+  }
+  update($);
+  await Promise.all(work.map(item => Promise.resolve(item).catch(() => {})));
 }
 
 async function boot($, state, e) {
@@ -505,10 +903,14 @@ async function boot($, state, e) {
   const home = await $.env.get('HOME') || await $.env.get('USERPROFILE');
   if (typeof home === 'string' && home.trim()) state.fields.baseDir = `${home.replace(/[\\/]+$/, '')}${home.includes('\\') ? '\\' : '/'}mainsequence`;
   const saved = record(await $.store.get('settings'));
-  state.savedSettings = saved;
-  state.environmentSelections = record(await $.store.get('mcp-environments'));
+  state.savedSettings = saved; state.shared.settings = JSON.stringify(saved);
+  state.environmentSelections = record(await $.store.get('mcp-environments')); state.shared.environments = JSON.stringify(state.environmentSelections);
   state.localFolders = record(await $.store.get('repository-folders'));
-  for (const key of ['backend', 'baseDir', 'organization', 'nodePath', 'commandCenterUrl']) if (typeof saved[key] === 'string' && saved[key].trim()) state.fields[key] = saved[key];
+  for (const key of SHARED_SETTINGS) if (typeof saved[key] === 'string' && saved[key].trim()) state.fields[key] = saved[key];
+  // The section the other sessions show; its details follow once startup has the environment.
+  const view = record(await $.store.get('pane-view'));
+  if (VIEWS.includes(view.tab)) state.tab = view.tab;
+  if (state.ready) await $.tool.register(ONBOARDING_TOOL_SPEC);
   await $.command.register({ name: 'ms', description: 'Open MainSequence or message an agent by handle', argumentHint: '[@agent <message> | agent <uid> <message>]', immediate: true });
   // Desktop hosts the engine through the SDK: session.start (and a plugin reload) can name no
   // surface although the session draws on the desktop. Ask the session which surfaces it has.
@@ -522,21 +924,49 @@ async function boot($, state, e) {
   update($);
 }
 
+/** Desktop starts a session's engine early, as a spare in a temporary folder, and moves it to the session's folder
+ * when the session claims it. session.start ran before the move, the engine announces none, and Desktop deletes the
+ * spare's folder: read the folder again before work that depends on it. */
+async function syncCwd($, state) {
+  let cwd;
+  try { cwd = await $.session.cwd(); } catch { return state.cwd; }
+  if (typeof cwd !== 'string' || !cwd || cwd === state.cwd) return state.cwd;
+  const previous = state.cwd;
+  state.cwd = cwd;
+  if (!state.fields.root || state.fields.root === previous) state.fields.root = cwd;
+  if (state.selectedLocal === previous) state.selectedLocal = cwd;
+  update($);
+  // A startup that already finished attached the spare's folder; this folder's project repositories attach now.
+  if (state.initPromise && !state.initializing) void attachWorkspace($, state).catch(() => {});
+  return cwd;
+}
+
 async function initializeWorkspace($, state) {
   if (!state.ready || state.closed) { state.preferencesLoading = false; return; }
+  await syncCwd($, state);
   state.initializing = true; update($);
+  void checkPlugin($, state).catch(() => {});
   try {
     const preferences = await execute($, state, request('projects', 'workspace-preferences'), true);
     if (state.closed) return;
-    for (const key of ['backend', 'baseDir']) {
-      if (!state.editedSettings.has(key) && !String(state.savedSettings[key] || '').trim()
-        && typeof preferences.data?.[key] === 'string' && preferences.data[key].trim()) state.fields[key] = preferences.data[key];
+    state.folderReadAt = await $.clock.now();
+    const shared = record(preferences.data), own = String(state.savedSettings.baseDir || '').trim();
+    if (!state.editedSettings.has('backend') && !String(state.savedSettings.backend || '').trim()
+      && typeof shared.backend === 'string' && shared.backend.trim()) state.fields.backend = shared.backend;
+    // The shared folder wins; a folder only Claude knew is saved there once, so the other tools use it too.
+    if (!state.editedSettings.has('baseDir') && preferences.status === 'success' && typeof shared.baseDir === 'string' && shared.baseDir.trim()) {
+      if (shared.baseDirSaved || !own) {
+        state.sharedFolder = shared.baseDir;
+        if (state.fields.baseDir !== shared.baseDir) { state.fields.baseDir = shared.baseDir; if (own) shareSettings($, state); }
+      } else void saveFolder($, state).catch(() => {});
     }
     state.preferencesLoading = false; update($);
     await attachWorkspace($, state);
-    await execute($, state, devRequest(state, 'auth-status', { check: false }), true);
-    if ((['Projects', 'Tools', 'Agents'].includes(state.tab) || state.environmentSelections[state.fields.backend]) && !state.results['devtools.mcp-environments']) await loadEnvironments($, state);
+    const auth = await execute($, state, devRequest(state, 'auth-status', { check: false }), true);
+    if (record(auth.data).authenticated !== false && (['Projects', 'Tools', 'Agents'].includes(state.tab) || state.environmentSelections[state.fields.backend]) && !state.results['devtools.mcp-environments']) await loadEnvironments($, state);
   } finally { state.initializing = false; state.preferencesLoading = false; update($); }
+  await syncShared($, state, true);
+  loadTab($, state);
 }
 
 async function loadRepositories($, state) {
@@ -559,7 +989,7 @@ async function loadRepositories($, state) {
 }
 
 /** Remember which repository a folder outside the repositories folder is a checkout of, per backend. */
-async function saveFolder($, state, backend, uid, root) {
+async function rememberFolder($, state, backend, uid, root) {
   const folders = Object.fromEntries(Object.entries(record(state.localFolders[backend])).filter(([key, folder]) => folder !== root && !sameUid(key, uid)));
   folders[uid] = root;
   state.localFolders = { ...state.localFolders, [backend]: folders };
@@ -604,7 +1034,7 @@ async function identifyFolder($, state, root) {
     const uid = data.matched === true && typeof data.repositoryUid === 'string' ? data.repositoryUid : '';
     const top = typeof data.root === 'string' && data.root ? data.root : root;
     state.folderIdentity[key] = uid; state.folderIdentity[`${backend}\n${top}`] = uid;
-    if (uid) await saveFolder($, state, backend, uid, top);
+    if (uid) await rememberFolder($, state, backend, uid, top);
     return uid;
   } finally { state.identifying.delete(key); update($); }
 }
@@ -655,8 +1085,9 @@ async function loadOrganizationProjects($, state, offset = 0) {
     else { state.projectPage = null; state.projectError = result.summary; }
   } finally { if (revision === state.projectListRevision) { state.projectsLoading = false; update($); } }
 }
-async function chooseOrganizationProject($, state, uid) {
-  if (!state.projectPage?.results.some(row => row.uid === uid)) return;
+/** `shared`: the project another session opened, which need not be on this session's page. */
+async function chooseOrganizationProject($, state, uid, shared = false) {
+  if (!shared && !state.projectPage?.results.some(row => row.uid === uid)) return;
   const revision = ++state.projectDetailRevision, selection = context(state);
   state.selectedProject = uid; state.projectSetupRunning = false; state.projectDetail = null; state.projectWorkspace = null; state.projectOpenMessage = ''; state.projectError = ''; state.confirmation = null;
   delete state.results['devtools.organization-project-setup'];
@@ -686,7 +1117,7 @@ function confirmOrganizationSetup($, state) {
         const result = await execute($, state, request('devtools', 'organization-project-setup', input));
         if (state.closed || selection !== context(state) || revision !== state.projectDetailRevision) return;
         state.results['devtools.organization-project-setup'] = publicValue(result);
-        if (result.status === 'success') { state.projectWorkspace = result.data; await openOrganizationWorkspace($, state); }
+        if (result.status === 'success') { void signal($, state, 'repositories').catch(() => {}); state.projectWorkspace = result.data; await openOrganizationWorkspace($, state); }
       } finally { if (revision === state.projectDetailRevision) { state.projectSetupRunning = false; update($); } }
     } };
   update($);
@@ -781,13 +1212,18 @@ export function register(on, options = {}) {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     wakeOnDesktop($, state, e);
     const existing = await next(e);
-    if (e.surface !== 'desktop' || !current(state, state.activeAgent)) return existing;
+    if (e.surface !== 'desktop') return existing;
     const ui = $.ui.resolve(e);
-    return ui.Box({ flexDirection: 'column', children: [existing,
+    // A login that ends within a day, or has ended, shows above every session's composer. Drawing it
+    // re-reads what the other sessions changed, so a sign-in elsewhere clears it here too.
+    const login = renderLoginBand(ui, state, actionsFor($, state));
+    if (login) void syncShared($, state);
+    if (!current(state, state.activeAgent)) return login ? ui.Box({ flexDirection: 'column', children: [existing, login].filter(Boolean) }) : existing;
+    return ui.Box({ flexDirection: 'column', children: [existing, login,
       ui.Box({ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, children: [renderAgentActivity(ui, state, state.activeAgent),
         ui.Box({ flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: [
           ui.Button({ key: 'agent-switch', label: 'Switch agent', plain: true, dimColor: true, onPress: () => {
-            state.tab = 'Agents'; state.agentDetail = null; update($);
+            state.tab = 'Agents'; state.agentDetail = null; update($); shareView($, state);
             void openPane($, state).catch(() => {});
           } }),
           ui.Button({ key: 'agent-end', label: 'End', plain: true, dimColor: true, onPress: () => { void endAgentConversation($, state).catch(() => {}); } }),
@@ -800,14 +1236,19 @@ export function register(on, options = {}) {
     const ui = $.ui.resolve(e), actions = actionsFor($, state);
     wakeOnDesktop($, state, e);
     // A pane draw proves the pane is open: remote-run polling resumes for the section shown.
-    if (!state.paneOpen) { state.paneOpen = true; try { syncDeploymentPolling($, state); } catch { /* polling is optional */ } }
+    if (!state.paneOpen) {
+      state.paneOpen = true;
+      try { syncDeploymentPolling($, state); syncReleasePolling($, state); syncAgentIconPolling($, state); syncSharedPolling($, state); } catch { /* polling is optional */ }
+      if (state.booted && !state.initializing) void readSharedFolder($, state).catch(() => {});
+      if (state.booted && !state.initializing && state.tab === 'Home') void loadOnboarding($, state).catch(() => {});
+    }
     if (state.paneFault) return renderRecovery(ui, state, actions);
     try { return renderPane(ui, state, actions, { placement: e.props?.placement }); }
     catch { state.paneFault = { phase: 'render', element: '' }; return renderRecovery(ui, state, actions); }
   });
   on('ui.close', { id: 'mainsequence' }, ($, e, next) => {
     // Nothing polls a remote run while the pane is closed; reopening it resumes.
-    state.paneOpen = false; cancelDeployTimer(state, 'run'); cancelDeployTimer(state, 'list');
+    state.paneOpen = false; cancelDeployTimer(state, 'run'); cancelDeployTimer(state, 'list'); cancelReleaseTimer(state); syncAgentIconPolling($, state); syncSharedPolling($, state);
     return next(e);
   });
   on('ui.fault', { component: 'Pane', requestId: 'mainsequence' }, ($, e, next) => {
@@ -842,6 +1283,10 @@ export function register(on, options = {}) {
   on('tool.call', { tool: /^mcp__mainsequence__/ }, async ($, e) => {
     if (e.tool.startsWith('mcp__mainsequence__ms_agent_')) return handleAgentTool($, state, e);
     if (e.tool === `mcp__mainsequence__${DEPLOY_TOOL}`) return deploymentStatusTool($, state, e);
+    if (e.tool === `mcp__mainsequence__${RELEASE_TOOL}`) return releasesTool($, state, e);
+    if (e.tool === `mcp__mainsequence__${ONBOARDING_TOOL}`) return onboardingTool($, state, e);
+    // A session in the background follows an environment chosen in another one before its tools run.
+    await syncShared($, state);
     let entry = state.mcpTools[e.tool];
     // After a reload or right at startup the catalog still names tools this instance has not
     // registered yet: finish startup and the in-flight registration before refusing.
@@ -852,10 +1297,19 @@ export function register(on, options = {}) {
     if (answer !== 'Run tool') return { deny: 'The user cancelled this MainSequence action.' };
     if (state.closed || revision !== state.contextRevision || state.mcpTools[e.tool] !== entry) return { deny: 'The selected environment changed. Review the tool in the current environment.' };
     const { tool, tool_use_id, agentId, ...arguments_ } = e;
-    const result = await execute($, state, request('devtools', 'mcp-call', { ...entry, arguments: arguments_ }));
+    // mcp-call answered in the shared result shape (devtools ADR 0004); the blocks are converted below.
+    const result = await execute($, state, request('devtools', 'mcp-tool-call', { ...entry, arguments: arguments_ }));
     return toolResult(result);
   }).catch(() => ({ deny: 'MainSequence could not confirm or run this tool call.' }));
   on('session.end', async ($, e, next) => {
+    // Edits still waiting to be shared, and this session's Activity with nothing left running.
+    const settings = !!state.settingsTimer, view = !!state.viewTimer, folder = !!state.folderTimer;
+    for (const timer of [state.settingsTimer, state.viewTimer, state.activityTimer, state.activityHeartbeat, state.loginTimer, state.folderTimer]) timer?.cancel();
+    state.settingsTimer = state.viewTimer = state.activityTimer = state.loginTimer = state.folderTimer = null;
+    if (settings) await writeSettings($, state).catch(() => {});
+    if (folder) await saveFolder($, state).catch(() => {});
+    if (view) await writeView($, state).catch(() => {});
+    if (state.booted && state.sessionId) await writeActivity($, state, true).catch(() => {});
     state.closed = true;
     for (const op of state.running.values()) if (op.status === 'running' && op.cancel) void op.cancel().catch(() => {});
     for (const timer of state.timers) timer.cancel();
@@ -864,10 +1318,63 @@ export function register(on, options = {}) {
 }
 
 
+/** Gets MainSequence ready once per session, before any worker runs: a Node.js 22+ on the machine, or else this
+ * version's program, downloaded once by devtools' launcher. Concurrent requests share one preparation. */
+export async function ensureRuntime($, state) {
+  if (chosenNode(state.fields) || state.runtimeChoice || state.runtimeProblem) return;
+  state.runtimePromise ??= prepareRuntime($, state).finally(() => { state.runtimePromise = null; });
+  await state.runtimePromise;
+}
+
+/** Native Windows, where there is no /bin/sh: the engine says which system it runs on (`wsl` is Linux). */
+async function onWindows($, state) {
+  if (!state.platform) { try { state.platform = (await $.session.info())?.platform || 'unknown'; } catch { state.platform = 'unknown'; } }
+  return state.platform === 'windows';
+}
+
+/** A file of the plugin, with the separators of the system the session runs on. */
+function pluginFile($, file, windows) {
+  return windows ? `${$.plugin.root.replace(/[\\/]+$/, '')}\\${file.replace(/\//g, '\\')}` : `${$.plugin.root}/${file}`;
+}
+
+/** Windows PowerShell by its full path, so nothing on PATH stands in for it. */
+async function windowsPowerShell($) {
+  const root = (await $.env.get('SystemRoot') || await $.env.get('SYSTEMROOT') || 'C:\\Windows').replace(/[\\/]+$/, '');
+  return `${root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+}
+
+async function prepareRuntime($, state) {
+  let found = '', stderr = '', exit, timer;
+  try {
+    const windows = await onWindows($, state), runner = pluginFile($, 'dist/claudeRunner.js', windows);
+    const argv = windows
+      ? [await windowsPowerShell($), '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', pluginFile($, WINDOWS_LAUNCHER, true), '--prepare', runner]
+      : ['/bin/sh', pluginFile($, LAUNCHER, false), '--prepare', runner];
+    const child = $.process.spawn({ argv, cwd: $.plugin.root, input: '' });
+    timer = $.clock.after(900_000, () => child.return({ code: null, signal: 'SIGTERM' }));
+    for await (const chunk of child) {
+      if (chunk.stream === 'stdout') { if (found.length < 4096) found += chunk.text; continue; }
+      if (chunk.stream !== 'stderr') continue;
+      if (stderr.length < 16_384) stderr += chunk.text;
+      if (/downloading MainSequence/.test(chunk.text) && !state.runtimeNotice) { state.runtimeNotice = 'Downloading MainSequence for this machine (once for this version)…'; update($); }
+    }
+    exit = await child.result;
+  } catch { /* reported as a problem below */ } finally { timer?.cancel(); }
+  // "node <path>" or "program <path>": what every worker of this session runs on.
+  const choice = exit?.code === 0 ? runtimeChoice(found) : null;
+  if (choice) state.runtimeChoice = choice;
+  else state.runtimeProblem = runtimeProblem(stderr);
+  state.runtimeNotice = ''; update($);
+}
+
 /** The engine's streaming process API takes input, not stdin (verified in 2.1.295). */
 export async function runWorker($, state, envelope, operation, onProgress) {
   const input = JSON.stringify(envelope);
   if (input.length > 1_000_000) return fail(envelope.request.request.action, 'The request is too large.', 'INVALID_REQUEST');
+  await ensureRuntime($, state);
+  const chosen = chosenNode(state.fields);
+  if (!chosen && state.runtimeProblem) return fail(envelope.request.request.action, state.runtimeProblem, 'RUNTIME_UNAVAILABLE');
+  const windows = await onWindows($, state), runner = pluginFile($, 'dist/claudeRunner.js', windows);
   let child;
   let timer;
   let pending = '';
@@ -875,14 +1382,27 @@ export async function runWorker($, state, envelope, operation, onProgress) {
   let answer;
   let invalid = false;
   let timedOut = false;
+  let started = false;
+  let tooLarge = false;
+  let stderr = '';
+  let exit;
+  const cwd = await syncCwd($, state);
   try {
-    child = $.process.spawn({ argv: [state.fields.nodePath, `${$.plugin.root}/dist/claudeRunner.js`], cwd: state.cwd, input });
+    // Through the launcher, which also names the plugin's folder to a program; a chosen Node.js runs the worker as is.
+    // On Windows the worker starts on what the launcher chose: a program runs the entry point it is given by name.
+    const ready = windows && !chosen ? state.runtimeChoice : null;
+    child = $.process.spawn(chosen ? { argv: [chosen, runner], cwd, input }
+      : ready ? { argv: ready.kind === 'program' ? [ready.path, 'claudeRunner'] : [ready.path, runner], cwd, input, env: { MAINSEQUENCE_PLUGIN_ROOT: $.plugin.root } }
+        : { argv: ['/bin/sh', pluginFile($, LAUNCHER, false), runner], cwd, input });
     operation.cancel = () => { operation.cancelled = true; return child.return({ code: null, signal: 'SIGTERM' }); };
     timer = $.clock.after(1_800_000, () => { timedOut = true; return child.return({ code: null, signal: 'SIGTERM' }); });
     for await (const chunk of child) {
-      if (chunk.stream !== 'stdout') continue; // Child stderr is private and never rendered.
+      started = true;
+      // Child stderr is private and never rendered: it only tells the failures below apart.
+      if (chunk.stream === 'stderr') { if (stderr.length < 16_384) stderr += chunk.text; continue; }
+      if (chunk.stream !== 'stdout') continue;
       bytes += chunk.text.length;
-      if (bytes > 4_000_000) { invalid = true; break; }
+      if (bytes > 4_000_000) { invalid = tooLarge = true; break; }
       pending += chunk.text;
       let newline;
       while ((newline = pending.indexOf('\n')) >= 0) {
@@ -892,20 +1412,41 @@ export async function runWorker($, state, envelope, operation, onProgress) {
         try { message = JSON.parse(line); } catch { invalid = true; break; }
         if (message.id !== undefined && message.id !== envelope.id) { invalid = true; break; }
         if (message.type === 'progress' && typeof message.message === 'string' && !answer) onProgress(clean(message.message));
+        // The sign-in link stays in this session: Activity shares the operation, never the link.
+        else if (message.type === 'browser' && typeof message.url === 'string' && /^https?:\/\//.test(message.url) && message.url.length <= 4096 && !answer) {
+          // Whether macOS lets the browser reach a local-network page, as the worker read it: never guessed here.
+          const access = ['allowed', 'denied', 'unknown'].includes(message.browser?.access) ? message.browser.access : '';
+          operation.browser = { url: message.url, localNetwork: message.localNetwork === true,
+            address: typeof message.address === 'string' && /^[0-9a-fA-F:.]{2,45}$/.test(message.address) ? message.address : '',
+            browserName: access ? clean(String(message.browser.name || '')).slice(0, 60) : '', access,
+            browserRules: access && Number.isInteger(message.browser.rules) && message.browser.rules > 0 && message.browser.rules < 1000 ? message.browser.rules : 0 };
+        }
         else if (message.type === 'result' && !answer && message.result?.schemaVersion === 1
           && ['success', 'failure', 'cancelled'].includes(message.result.status) && typeof message.result.summary === 'string') answer = message.result;
         else { invalid = true; break; }
       }
       if (invalid) break;
     }
-    const exit = await child.result;
+    exit = await child.result;
+    started = true;
     if (answer && !invalid && !pending.trim() && exit.code === 0) return answer;
   } catch { /* Only a fixed error reaches the UI; exceptions can hold private child output. */ }
   finally { timer?.cancel(); operation.cancel = undefined; }
   const action = envelope.request.request.action;
+  // A missing working folder fails the start exactly as a missing Node.js does (ENOENT naming the executable).
+  let folderMissing = false;
+  if (!started && !operation.cancelled && !timedOut && typeof cwd === 'string' && cwd) {
+    try { folderMissing = (await $.fs.exists(cwd)) === false; } catch { /* unknown: name Node.js */ }
+  }
+  // The launcher could not get MainSequence ready (its program went away and could not be downloaded again):
+  // the header says why, with Try again.
+  if (!chosen && exit?.code === 127 && /^MainSequence: /m.test(stderr) && !answer) {
+    state.runtimeProblem = runtimeProblem(stderr); state.runtimeChoice = null; update($);
+    return fail(action, state.runtimeProblem, 'RUNTIME_UNAVAILABLE');
+  }
   return operation.cancelled ? fail(action, 'The operation was cancelled.', 'CANCELLED', true)
     : timedOut ? fail(action, 'The operation timed out.', 'PROCESS_TIMEOUT', true)
-    : fail(action, 'The MainSequence worker did not report a valid result. Check Node 22+ and the plugin installation.', 'PROCESS_FAILED', true);
+    : workerFailure(action, { nodePath: chosen, automatic: !chosen, folder: `${$.plugin.root}/dist`, sessionFolder: folderMissing ? cwd : '', started, exit, stderr, tooLarge });
 }
 
 // Native host effect analysis follows $ only through functions in this module.
@@ -915,6 +1456,86 @@ const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4})
 // Deployments: remote state read from the environment's deployment history. Reads run quietly,
 // outside Activity and the running-operations counter, which count local operations only.
 const DEPLOY_ACTIONS = ['deployment-history', 'deployment-run', 'deployment-logs'];
+// The platform's onboarding checklist, the one Command Center's Tutorial shows, read as the signed-in account:
+// when Home is shown, when the pane opens on Home (back from Command Center), after a sign-in and on Check again;
+// never polled. Only the person's presses in the pane change it; the model reads it with ms_onboarding.
+const ONBOARDING_ACTIONS = ['onboarding', 'onboarding-step', 'onboarding-link'];
+const ONBOARDING_TOOL = 'ms_onboarding';
+const ONBOARDING_TOOL_SPEC = { name: ONBOARDING_TOOL, description: clean('MainSequence onboarding: read-only. The person\'s onboarding checklist, the same one Command Center\'s Tutorial shows: '
+  + 'its tutorials, and every step in order with its tutorial, title, repository, whether it is done or turned off, and where it is done (place command_center for Command Center, or harness for a step done here in the code assistant). '
+  + 'A harness step carries instructions, what to do here, and completedWhen, what completes it: follow them, and never make up a step\'s instructions. '
+  + 'summary says how many are done and which step is next. The person marks, turns off, turns on or redoes a step in the MainSequence pane; never offer to do it for them.'),
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false } };
+const onboardingScope = state => ({ ...(state.fields.backend.trim() ? { backend: state.fields.backend.trim() } : {}), expectedAccount: signedInAccount(state) });
+const onboardingChecklist = result => Array.isArray(result?.data?.steps) ? publicValue(result.data) : null;
+/** One read at a time for the same backend and account: Home, the pane opening and a sign-in can ask at once. */
+function loadOnboarding($, state) {
+  const key = JSON.stringify([state.fields.backend, signedInAccount(state)]);
+  if (state.onboardingRead?.key === key) return state.onboardingRead.promise;
+  const read = { key, promise: readOnboarding($, state).finally(() => { if (state.onboardingRead === read) state.onboardingRead = null; }) };
+  state.onboardingRead = read;
+  return read.promise;
+}
+async function readOnboarding($, state) {
+  const account = signedInAccount(state), backend = state.fields.backend;
+  if (!account || state.closed) { state.onboarding = null; return; }
+  const ticket = ++state.onboardingTicket;
+  state.onboardingLoading = true; update($);
+  try {
+    const result = await execute($, state, request('devtools', 'onboarding', onboardingScope(state)), true);
+    if (state.closed || ticket !== state.onboardingTicket || backend !== state.fields.backend || account !== signedInAccount(state)) return;
+    // A person without an Organization has no checklist and no card. Any other failure shows in the card, with the
+    // checklist last read for this backend and account if there is one: the card never goes without saying why.
+    const checklist = result.status === 'success' ? onboardingChecklist(result) : null;
+    const held = state.onboarding?.backend === backend && state.onboarding?.account === account ? state.onboarding.checklist : null;
+    state.onboarding = checklist ? { backend, account, checklist }
+      : result.error?.code === 'FORBIDDEN' ? null
+      : { backend, account, checklist: held, error: clean(result.summary) || 'The onboarding checklist could not be read.' };
+  } finally { if (ticket === state.onboardingTicket) state.onboardingLoading = false; update($); }
+}
+async function onboardingAction($, state, stepKey, action) {
+  const account = signedInAccount(state), backend = state.fields.backend;
+  if (!account || state.closed || state.onboardingBusy) return;
+  state.onboardingBusy = stepKey; update($);
+  try {
+    if (action === 'open_command_center') {
+      const opened = await execute($, state, request('devtools', 'onboarding-link', { commandCenterUrl: state.fields.commandCenterUrl }), true);
+      $.ui.toast(clean(opened.summary));
+      return;
+    }
+    const ticket = ++state.onboardingTicket;
+    const result = await execute($, state, request('devtools', 'onboarding-step', { ...onboardingScope(state), stepKey, stepAction: action }), true);
+    if (state.closed || backend !== state.fields.backend || account !== signedInAccount(state)) return;
+    // The answer is the whole checklist, also when the step was gone and devtools read it again.
+    const checklist = onboardingChecklist(result);
+    if (checklist && ticket === state.onboardingTicket) state.onboarding = { backend, account, checklist };
+    if (result.status !== 'success') { $.ui.toast(clean(result.summary)); if (!checklist) void loadOnboarding($, state).catch(() => {}); }
+  } finally { state.onboardingBusy = ''; state.onboardingLoading = false; update($); }
+}
+/**
+ * Ask Claude on a step done here: drafts the platform's instructions and what completes the step in Claude's input,
+ * for the person to read, change and send. A message the person is writing is kept.
+ */
+async function askOnboarding($, state, stepKey) {
+  const step = heldChecklist(state, signedInAccount(state))?.steps.find(item => item.key === stepKey);
+  if (!step?.instructions || state.closed) return;
+  const draft = await $.prompt.read();
+  if (draft.text.trim()) { $.ui.toast('Your message was kept. Clear Claude’s input to ask about this step.'); return; }
+  const filled = await $.prompt.fill({ text: [step.instructions, step.completedWhen].filter(Boolean).join(' '), mode: 'replace' });
+  if (!filled?.isFilled) { $.ui.toast('Claude Desktop could not fill its chat input. No message was sent.'); return; }
+  $.ui.toast('The step is in Claude’s input. Read it, then send it.');
+}
+async function onboardingTool($, state, e) {
+  await toolsReady($, state);
+  if (state.closed) return { deny: 'This session has ended.' };
+  const account = signedInAccount(state), backend = state.fields.backend;
+  if (!account) return { deny: 'Sign in to MainSequence in the pane before reading the onboarding checklist.' };
+  const result = await execute($, state, request('devtools', 'onboarding', onboardingScope(state)), true);
+  const checklist = result.status === 'success' ? onboardingChecklist(result) : null;
+  if (checklist && !state.closed && backend === state.fields.backend && account === signedInAccount(state)) { state.onboarding = { backend, account, checklist }; update($); }
+  return toolResult(result);
+}
+
 const DEPLOY_TOOL = 'ms_deployment_status';
 const DEPLOY_POLL_LIMIT = 360;
 
@@ -975,7 +1596,7 @@ async function loadDeploymentList($, state, { offset = 0, limit = 25 } = {}) {
 async function openDeploymentList($, state, origin) {
   if (!state.fields.mcpEnvironment) { $.ui.toast('Choose an organization environment to see deployments.'); return; }
   cancelDeployTimer(state, 'run');
-  state.tab = 'Code'; state.deployView = 'list'; state.deployOrigin = origin === 'home' ? 'home' : 'code'; state.deployHistory = []; state.confirmation = null;
+  state.tab = 'Code'; state.deployView = 'list'; state.deployOrigin = ['home', 'releases'].includes(origin) ? origin : 'code'; state.deployHistory = []; state.confirmation = null;
   state.deployDetail = null; state.deployLogs = null; state.deployStep = ''; state.deployPolls = 0; state.deployPaused = false;
   update($);
   await loadDeploymentList($, state, { offset: 0, limit: Math.max(25, state.deployList?.entries.length || 0) });
@@ -984,17 +1605,19 @@ function closeDeployments($, state) {
   const origin = state.deployOrigin;
   state.deployView = ''; state.deployHistory = []; state.deployDetail = null; state.deployLogs = null; state.deployStep = ''; state.confirmation = null;
   if (origin === 'home') state.tab = 'Home';
-  syncDeploymentPolling($, state); update($);
+  if (origin === 'releases') state.tab = 'Releases';
+  syncDeploymentPolling($, state); syncReleasePolling($, state); update($);
   void ensureLatestDeployments($, state).catch(() => {});
 }
 async function openDeployment($, state, uid, kind, origin) {
   if (!uuid(uid) || !state.fields.mcpEnvironment) return;
   if (origin === 'detail' && state.deployDetail) state.deployHistory.push({ uid: state.deployDetail.uid, kind: state.deployDetail.kind, step: state.deployStep });
-  else if (origin !== 'back') { state.deployHistory = []; state.deployOrigin = origin === 'list' ? 'list' : origin === 'home' ? 'home' : 'code'; }
+  else if (origin !== 'back') { state.deployHistory = []; state.deployOrigin = ['list', 'home', 'releases'].includes(origin) ? origin : 'code'; }
   if (state.deployHistory.length > 10) state.deployHistory.shift();
   cancelDeployTimer(state, 'run'); cancelDeployTimer(state, 'list');
   state.tab = 'Code'; state.deployView = 'detail'; state.confirmation = null;
-  state.deployDetail = { uid: uid.toLowerCase(), kind: kind === 'workflow_run' ? 'workflow_run' : 'deployment_run', run: null, hidden: false, error: '', loading: true, now: null, ticket: 0 };
+  state.deployDetail = { uid: uid.toLowerCase(), kind: kind === 'workflow_run' ? 'workflow_run' : 'deployment_run', run: null, hidden: false, error: '', loading: true, now: null, ticket: 0,
+    title: state.deployOrigin === 'releases' ? releaseTitleOf(state, uid) : '' };
   state.deployStep = ''; state.deployLogs = null; state.deployLogsLoading = false; state.deployPolls = 0; state.deployPaused = false;
   update($);
   await loadDeploymentDetail($, state);
@@ -1162,6 +1785,229 @@ async function deploymentStatusTool($, state, e) {
   }
   return answer(`${kindLabel(run)} ${stateLabel(run.state).toLowerCase()}.`, blocks);
 }
+// Releases: the deployment history of resource releases, read from devtools. Opening the section
+// reads it once. Only while a shown deployment is in progress does a timer run: every 30 s one
+// check of the deployments still active, shared by every session, and a re-read when one ends
+// or another starts.
+const RELEASE_ACTIONS = ['deployment-release-history', 'deployment-active', 'deployment-wait'];
+const RELEASE_TOOL = 'ms_releases';
+const RELEASE_POLL_MS = 30000, RELEASE_POLL_LIMIT = 120, RELEASE_SHARE_MS = 25000, WATCH_POLL_MS = 15000, WATCH_POLL_LIMIT = 240;
+const RUN_ACTIVE = new Set(['queued', 'running']);
+
+function clearReleases($, state) {
+  cancelReleaseTimer(state); state.releaseRevision++;
+  state.releases = null; state.releasesLoading = false; state.releasesReading = null; state.releasesError = ''; state.releasePolls = 0; state.releasePaused = false;
+  if (state.releaseWatch && state.releaseWatch.backend !== state.fields.backend) { stopWatch(state); statusLine($, state); }
+  for (const op of state.running.values()) if (RELEASE_ACTIONS.some(action => op.label === `projects · ${action}`) && op.cancel) void op.cancel().catch(() => {});
+}
+function releaseFilter(state) {
+  const branchUid = state.releaseMine ? deployTarget(state, { root: state.cwd }).branchUid : '';
+  return { ...(state.releaseKind ? { releaseKind: state.releaseKind } : {}), ...(branchUid ? { codeRepositoryBranchUid: branchUid } : {}) };
+}
+const releaseTitleOf = (state, uid) => { const entry = (state.releases?.results || []).find(item => item.uid === uid); return entry ? deploymentTitle(entry) : ''; };
+/**
+ * `reading` names a read the person started, shown as a progress bar until it answers: by default every read that is
+ * not quiet. A quiet read the 30 s check starts shows none, so the history does not flicker while nobody asked.
+ */
+async function loadReleases($, state, { offset = 0, quiet = false, reading = quiet ? '' : 'Loading deployment history' } = {}) {
+  if (!state.fields.mcpEnvironment) return;
+  // The newest request wins: a window or type chosen while another read is under way is never overwritten by it.
+  const selection = context(state), revision = state.releaseRevision, ticket = ++state.sequence;
+  const stale = () => state.closed || selection !== context(state) || revision !== state.releaseRevision || state.releasesTicket !== ticket;
+  const query = { backend: state.fields.backend, environmentUid: state.fields.mcpEnvironment, days: state.releaseDays, ...releaseFilter(state) };
+  state.releasesTicket = ticket; state.releasesLoading = true; state.releasesReading = reading ? { label: reading, more: offset > 0 } : null;
+  if (!quiet || reading) update($);
+  try {
+    const before = state.releases?.results || [], found = offset ? before.slice(0, offset) : [];
+    // A re-read of the history keeps as many rows as were shown.
+    const wanted = offset ? offset + 25 : quiet ? Math.max(25, before.length) : 25;
+    let data = null, read = offset;
+    while (read < wanted) {
+      const result = await execute($, state, request('projects', 'deployment-release-history', { ...query, limit: Math.min(100, wanted - read), offset: read }), true);
+      if (stale()) return;
+      if (result.status !== 'success') { state.releasesError = result.summary; return; }
+      const page = rows(result.data), seen = new Set(found.map(item => item.uid));
+      found.push(...page.filter(item => !seen.has(item.uid)));
+      data = result.data; read += page.length;
+      if (!page.length || read >= data.count) break;
+    }
+    if (data) { state.releases = { ...data, results: found }; state.releasesError = ''; }
+  } finally { if (!stale()) { state.releasesLoading = false; state.releasesReading = null; syncReleasePolling($, state); update($); } }
+}
+async function refreshReleases($, state, reading = '') {
+  state.releasePolls = 0; state.releasePaused = false;
+  await loadReleases($, state, { quiet: true, reading });
+}
+/** The deployments in progress the section shows. */
+function shownActiveRuns(state) {
+  return (state.releases?.results || []).filter(entry => RUN_ACTIVE.has(entry.state)).map(entry => entry.uid);
+}
+function releasePollWanted(state) {
+  // While the section is shown, a deployment that starts later appears without Refresh.
+  return !state.closed && state.paneOpen && state.tab === 'Releases' && !!state.fields.mcpEnvironment && !state.releasePaused && !!state.releases;
+}
+function cancelReleaseTimer(state) {
+  const timer = state.releaseTimer;
+  if (!timer) return;
+  timer.cancel(); state.timers = state.timers.filter(item => item !== timer); state.releaseTimer = null;
+}
+function syncReleasePolling($, state) {
+  if (!releasePollWanted(state)) { cancelReleaseTimer(state); return; }
+  if (state.releaseTimer) return;
+  const timer = $.clock.every(RELEASE_POLL_MS, () => { void pollReleases($, state).catch(() => {}); });
+  state.timers.push(timer); state.releaseTimer = timer;
+}
+async function pollReleases($, state) {
+  if (state.releaseChecking) return;
+  if (++state.releasePolls > RELEASE_POLL_LIMIT) { state.releasePaused = true; syncReleasePolling($, state); update($); return; }
+  if (!releasePollWanted(state)) { syncReleasePolling($, state); return; }
+  state.releaseChecking = true;
+  try {
+    const check = await readActiveDeployments($, state);
+    if (!check || !releasePollWanted(state)) return;
+    const list = state.releases, current = new Map(check.deployments.map(item => [item.uid, item]));
+    const { releaseKind, codeRepositoryBranchUid } = releaseFilter(state), from = Date.parse(check.now) - list.days * 86400000;
+    // Read the history again only when a shown deployment ended or another started that belongs in it.
+    if (shownActiveRuns(state).some(uid => !current.has(uid)) || check.deployments.some(item => !list.results.some(entry => entry.uid === item.uid)
+      && (!releaseKind || item.kind === releaseKind) && (!codeRepositoryBranchUid || item.branchUid === codeRepositoryBranchUid) && Date.parse(item.createdAt) >= from)) {
+      // Something started or ended: the hour before checks pause starts again.
+      state.releasePolls = 0;
+      await loadReleases($, state, { quiet: true });
+    } else {
+      state.releases = { ...list, now: check.now, results: list.results.map(entry => current.get(entry.uid) || entry) };
+      update($);
+    }
+  } finally { state.releaseChecking = false; syncReleasePolling($, state); }
+}
+/** The environment's release deployments in progress, read at most once per 25 s by all the sessions together. */
+async function readActiveDeployments($, state) {
+  const key = context(state), now = await $.clock.now();
+  const shared = record(await $.store.get('release-deployments-active'));
+  if (shared.key === key && typeof shared.at === 'number' && now - shared.at < RELEASE_SHARE_MS && Array.isArray(shared.deployments)) return shared;
+  const result = await execute($, state, request('projects', 'deployment-active', { backend: state.fields.backend, environmentUid: state.fields.mcpEnvironment }), true);
+  if (state.closed || key !== context(state) || result.status !== 'success') return null;
+  const check = { key, at: now, now: result.data.now, deployments: rows(result.data) };
+  await $.store.set('release-deployments-active', check);
+  return check;
+}
+/** Watch one deployment in progress: the status line follows it and a toast says how it ended. */
+async function watchRelease($, state, uid) {
+  const entry = (state.releases?.results || []).find(item => item.uid === uid);
+  if (!entry || !RUN_ACTIVE.has(entry.state)) { $.ui.toast('That deployment is no longer in progress.'); return; }
+  stopWatch(state);
+  const steps = entry.steps || [];
+  state.releaseWatch = { runUid: uid, name: deploymentTitle(entry), backend: state.fields.backend, state: entry.state,
+    stepsDone: steps.filter(step => step.state === 'succeeded').length, stepsTotal: steps.length, polls: 0, reading: false };
+  const timer = $.clock.every(WATCH_POLL_MS, () => { void pollWatch($, state).catch(() => {}); });
+  state.timers.push(timer); state.releaseWatchTimer = timer;
+  statusLine($, state); update($);
+}
+function stopWatch(state) {
+  const timer = state.releaseWatchTimer;
+  if (timer) { timer.cancel(); state.timers = state.timers.filter(item => item !== timer); }
+  state.releaseWatchTimer = null; state.releaseWatch = null;
+}
+async function pollWatch($, state) {
+  const watch = state.releaseWatch;
+  if (!watch || watch.reading || state.closed) return;
+  if (++watch.polls > WATCH_POLL_LIMIT) {
+    stopWatch(state); statusLine($, state); update($);
+    $.ui.toast(`Stopped watching ${watch.name} after an hour; it was still ${stateLabel(watch.state).toLowerCase()}.`, { timeoutMs: 15000 });
+    return;
+  }
+  watch.reading = true;
+  try {
+    const result = await execute($, state, request('projects', 'deployment-run', { backend: watch.backend, runUid: watch.runUid, kind: 'deployment_run' }), true);
+    if (state.releaseWatch !== watch || result.status !== 'success') return;
+    if (result.data.hidden) { stopWatch(state); statusLine($, state); update($); return; }
+    const run = result.data.run, steps = run.steps || [];
+    watch.state = run.state; watch.stepsDone = steps.filter(step => step.state === 'succeeded').length; watch.stepsTotal = steps.length;
+    if (!RUN_ACTIVE.has(run.state)) {
+      stopWatch(state);
+      $.ui.toast(run.state === 'succeeded' ? `${watch.name} deployed${run.commit ? ` ${run.commit}` : ''}.`
+        : `${watch.name}: the deployment ${stateLabel(run.state).toLowerCase()}${reasonText(run) ? ` — ${reasonText(run)}` : ''}.`, { timeoutMs: 15000 });
+      if (state.tab === 'Releases' && !state.closed) void refreshReleases($, state).catch(() => {});
+    }
+    statusLine($, state); update($);
+  } finally { watch.reading = false; }
+}
+/** The model's read-only view of releases: no confirmation, denied without a selected environment. */
+async function releasesTool($, state, e) {
+  await toolsReady($, state);
+  if (state.closed) return { deny: 'This session has ended.' };
+  if (!state.fields.mcpEnvironment) return { deny: 'Choose a MainSequence organization environment in the pane before reading releases.' };
+  const { tool, tool_use_id, agentId, ...input } = e;
+  const failed = message => toolResult(fail('releases', message, 'INVALID_REQUEST'));
+  const action = input.action, release = typeof input.release === 'string' ? clean(input.release).trim().slice(0, 200) : '';
+  if (!['history', 'active', 'wait'].includes(action)) return failed('action is history, active or wait.');
+  if ((input.release !== undefined && typeof input.release !== 'string') || (input.runUid !== undefined && !uuid(input.runUid))
+    || (input.kind !== undefined && !['fastapi', 'harness_agent', 'static_site'].includes(input.kind)) || (input.thisRepository !== undefined && typeof input.thisRepository !== 'boolean')
+    || (input.days !== undefined && !(Number.isInteger(input.days) && input.days >= 1 && input.days <= 90))
+    || (input.timeoutSeconds !== undefined && !(Number.isInteger(input.timeoutSeconds) && input.timeoutSeconds >= 1 && input.timeoutSeconds <= 120))) {
+    return failed('release is a name or uid, runUid a run uid, kind fastapi, harness_agent or static_site, thisRepository a boolean, days 1–90 and timeoutSeconds 1–120.');
+  }
+  const selection = context(state), backend = state.fields.backend, environmentUid = state.fields.mcpEnvironment, environment = environmentLabel(state);
+  const stale = () => state.closed || selection !== context(state);
+  const changed = { deny: 'The selected environment changed while reading releases.' };
+  const answer = (summary, text) => toolResult({ schemaVersion: 1, action: 'releases', status: 'success', summary, data: { content: [{ type: 'text', text }] } });
+  const read = (name, values) => execute($, state, request('projects', name, { backend, environmentUid, ...values }), true);
+  let branchUid = '';
+  if (input.thisRepository === true) {
+    if (!state.results['devtools.repositories']) await execute($, state, devRequest(state, 'repositories'), true);
+    if (stale()) return changed;
+    branchUid = deployTarget(state, { root: state.cwd }).branchUid;
+    if (!branchUid) return failed('This session folder is not a known MainSequence repository checkout: leave out thisRepository.');
+  }
+  const named = uuid(release) ? release.toLowerCase() : '';
+  const matches = entry => named ? entry.releaseUid === named : [entry.releaseName, entry.agentName].some(name => String(name || '').toLowerCase() === release.toLowerCase());
+  const header = data => `Environment: ${environment} · times in ${zoneLabel(data.now)}`;
+  const branch = branchUid ? { codeRepositoryBranchUid: branchUid } : {};
+  // The backend searches release names; an agent's own name is matched here instead, so a name is read unfiltered when the search finds none.
+  const history = async (days, kind) => {
+    const query = { days, limit: 100, ...branch, ...(kind ? { releaseKind: kind } : {}), ...(named ? { releaseUid: named } : {}) };
+    let result = await read('deployment-release-history', { ...query, ...(release && !named ? { search: release } : {}) });
+    if (stale() || result.status !== 'success' || !release || named) return { result, found: result.status === 'success' ? rows(result.data) : [] };
+    let found = rows(result.data).filter(matches);
+    if (!found.length) { result = await read('deployment-release-history', query); if (result.status === 'success') found = rows(result.data).filter(matches); }
+    return { result, found };
+  };
+  if (action === 'history') {
+    const { result, found } = await history(input.days || HISTORY_DAYS, input.kind);
+    if (stale()) return changed;
+    if (result.status !== 'success') return toolResult(result);
+    const { count, days, now } = result.data, read = rows(result.data).length;
+    return answer(result.summary, `${header(result.data)} · ${windowText(days)} · deployments of resource releases, newest first\n`
+      + (found.map(item => describeDeployment(item, now)).join('\n') || `No deployments${release ? ` of ${release}` : ''} in the ${windowText(days)}.`)
+      + (count > read ? `\n(The newest ${read} of ${count} deployments were read; narrow with kind, thisRepository, a release uid or fewer days.)` : ''));
+  }
+  let runUid = action === 'wait' && input.runUid ? String(input.runUid).toLowerCase() : '';
+  if (!runUid) {
+    if (action === 'wait' && !release) return failed('Name the release, or pass the runUid to wait for.');
+    const result = await read('deployment-active', branch);
+    if (stale()) return changed;
+    if (result.status !== 'success') return toolResult(result);
+    const active = rows(result.data), now = result.data.now;
+    if (action === 'active') return answer(result.summary, `${header(result.data)}\n${active.map(item => describeDeployment(item, now)).join('\n') || 'Nothing is deploying now.'}`);
+    const found = active.filter(matches);
+    if (found.length > 1) return failed(`Several deployments in progress match ${release}; pass the runUid of one:\n${found.map(item => describeDeployment(item, now)).join('\n')}`);
+    if (!found.length) {
+      const last = await history(7);
+      if (stale()) return changed;
+      const text = `${release} is not deploying now.${last.found[0] ? ` Its newest deployment:\n${describeDeployment(last.found[0], last.result.data.now)}` : ''}`;
+      return answer(text, text);
+    }
+    runUid = found[0].uid;
+  }
+  const waited = await execute($, state, request('projects', 'deployment-wait', { backend, runUid, timeoutSeconds: input.timeoutSeconds || 120 }), true);
+  if (stale()) return changed;
+  if (waited.status !== 'success') return toolResult(waited);
+  if (waited.data.hidden) return answer(HIDDEN_DEPLOYMENT, HIDDEN_DEPLOYMENT);
+  const run = waited.data.run, steps = run.steps || [], done = steps.filter(step => step.state === 'succeeded').length;
+  const text = waited.data.finished
+    ? `Deployment ${stateLabel(run.state).toLowerCase()} after waiting ${Math.round(waited.data.waitedMs / 1000)} s.\n${describeRun(run, waited.data.now)}`
+    : `Still ${stateLabel(run.state).toLowerCase()} after ${Math.round(waited.data.waitedMs / 1000)} s (${done} of ${steps.length} stages done). Call wait again with runUid ${run.uid} to keep waiting.`;
+  return answer(waited.summary, `Environment: ${environment}\n${text}`);
+}
 const context = state => `${state.fields.backend}\n${state.fields.mcpEnvironment}`;
 const storedKey = (state, account, uid) => JSON.stringify([state.fields.backend, state.fields.mcpEnvironment, account, uid]);
 const current = (state, binding) => !!binding && !state.closed && binding.hostSessionId === state.sessionId
@@ -1173,8 +2019,9 @@ function clearAgents($, state) {
   for (const op of state.running.values()) if (['devtools · agent-readiness', 'devtools · agent-send'].includes(op.label) && op.cancel) void op.cancel().catch(() => {});
   state.agentRevision++; state.agentListRevision++; state.agentSelection++; state.agentTools = {}; state.agentBindings = {}; state.agentPreparing = {}; state.agentDrafts = {};
   state.agentDetail = null; state.agentsLoading = false; state.agentOffset = 0; state.fields.agentSearch = ''; state.agentAccount = ''; state.activeAgent = null;
-  state.agentIcons = {}; state.agentIconLoads.clear(); state.agentIconTimes = {}; state.agentCommandOutputs.clear();
+  state.agentIcons = {}; state.agentIconLoads.clear(); state.agentIconTimes = {}; state.agentIconPolls = 0; state.agentCommandOutputs.clear();
   delete state.results['devtools.agents-list']; delete state.results['devtools.agent-get'];
+  syncAgentIconPolling($, state);
   // Already-sent requests keep their original binding and persist their own result.
   refresh($);
 }
@@ -1186,67 +2033,147 @@ async function ensureAgentHost($, state) {
   return true;
 }
 
-async function loadAgentIcons($, state, uids, includePoses = false) {
+// Agents and their icons are shared by every session for ten minutes: a listing read by any session for
+// the account is drawn at once, and the worker answers icons from one cache on disk. An older listing is
+// drawn too while it is read again. Refresh reads both from the backend at once.
+const AGENT_CACHE_MS = 600000, AGENT_CACHE_ENTRIES = 6, AGENT_ICON_BATCH = 8, AGENT_ICON_BACKOFF_MS = 60000;
+function signedInAccount(state) {
+  const data = record(state.results['devtools.auth-status']?.data);
+  return data.authenticated === true && typeof data.username === 'string' ? data.username : '';
+}
+
+/** Idle icons for the listed agents, or the poses of one selected agent, each batch in its own worker at
+ * once. A loaded icon is kept for `maxAge`; `reread` (Refresh) asks again regardless of age and past the
+ * worker's cache. Each held ETag goes along, so an unchanged icon comes back without its bytes. */
+async function loadAgentIcons($, state, uids, includePoses = false, { reread = false, maxAge = AGENT_CACHE_MS } = {}) {
   if (!state.agentAccount || state.closed) return;
   const revision = state.agentRevision, selection = context(state), account = state.agentAccount;
-  const now = await $.clock.now();
+  const now = await $.clock.now(), backoff = now - maxAge + AGENT_ICON_BACKOFF_MS;
+  const stale = () => state.closed || revision !== state.agentRevision || selection !== context(state) || account !== state.agentAccount;
   const selected = [...new Set(uids.filter(uuid))].filter(uid => {
     const key = `${uid}:${includePoses ? 'poses' : 'idle'}`;
-    return !state.agentIconLoads.has(key) && now - (state.agentIconTimes[key] ?? -Infinity) >= 300000;
+    return !state.agentIconLoads.has(key) && (reread && !includePoses || now - (state.agentIconTimes[key] ?? -Infinity) >= maxAge);
   });
-  for (let offset = 0; offset < selected.length; offset += includePoses ? 1 : 4) {
-    if (state.closed || revision !== state.agentRevision || selection !== context(state) || account !== state.agentAccount) return;
-    const batch = selected.slice(offset, offset + (includePoses ? 1 : 4));
+  const size = includePoses ? 1 : AGENT_ICON_BATCH, batches = [];
+  let failed = false;
+  for (let offset = 0; offset < selected.length; offset += size) batches.push(selected.slice(offset, offset + size));
+  await Promise.all(batches.map(async batch => {
+    if (stale()) return;
     const keys = batch.map(uid => `${uid}:${includePoses ? 'poses' : 'idle'}`);
     const ticket = {};
     for (const key of keys) state.agentIconLoads.set(key, ticket);
     try {
+      const known = includePoses ? {} : Object.fromEntries(batch.flatMap(uid => { const held = state.agentIcons[uid]; return typeof held?.etag === 'string' && held.images?.idle ? [[uid, held.etag]] : []; }));
       const result = await execute($, state, request('projects', 'agent-icons', { backend: state.fields.backend,
-        environmentUid: state.fields.mcpEnvironment, expectedAccount: account, agentUids: batch, includePoses }), true);
-      if (state.closed || revision !== state.agentRevision || selection !== context(state) || account !== state.agentAccount) return;
+        environmentUid: state.fields.mcpEnvironment, expectedAccount: account, agentUids: batch, includePoses,
+        ...(Object.keys(known).length ? { known } : {}), ...(reread && !includePoses ? { refresh: true } : {}) }), true);
+      if (stale()) return;
       const data = result.data;
       if (result.status !== 'success' || data?.environmentUid !== state.fields.mcpEnvironment || data?.account !== account) {
         // A failed first load gets a one-minute backoff. Keep an existing icon.
-        for (const key of keys) state.agentIconTimes[key] = now - 240000;
-        continue;
+        for (const key of keys) state.agentIconTimes[key] = backoff;
+        failed = true; return;
       }
       for (const uid of batch) {
         // One agent's malformed or empty record must never cost the others in its batch their icons.
         try {
-          const icon = data.icons?.[uid];
+          const icon = data.icons?.[uid], old = state.agentIcons[uid];
+          // The backend answered the held ETag with 304: the drawn icon is current.
+          if (icon?.unchanged === true && old?.images?.idle) { state.agentIconTimes[`${uid}:idle`] = now; continue; }
           if (icon?.images && typeof icon.images === 'object') {
-            const old = state.agentIcons[uid];
             const images = Object.fromEntries(Object.entries(icon.images).map(([pose, image]) => [pose, image || old?.images?.[pose] || null]));
             // An agent without an idle asset has nothing to keep: only reuse poses of the same, present idle image.
             const keepPoses = !includePoses && !!old?.images && typeof images.idle?.source === 'string' && old.images.idle?.source === images.idle.source;
-            state.agentIcons[uid] = { ...icon, images: { ...(keepPoses ? old.images : {}), ...images },
+            const { unchanged, failed: unread, ...delivered } = icon;
+            state.agentIcons[uid] = { ...delivered, images: { ...(keepPoses ? old.images : {}), ...images },
+              // The tag belongs to the idle image kept: the delivered one's, or the retained one's.
+              etag: icon.images.idle ? (typeof icon.etag === 'string' ? icon.etag : null) : old?.etag ?? null,
               posesLoaded: includePoses || (keepPoses && !!old.posesLoaded) };
             if (!keepPoses && !includePoses) delete state.agentIconTimes[`${uid}:poses`];
           } else delete state.agentIcons[uid];
-          state.agentIconTimes[`${uid}:${includePoses ? 'poses' : 'idle'}`] = icon?.images && !icon.images.idle ? now - 240000 : now;
-        } catch { delete state.agentIcons[uid]; state.agentIconTimes[`${uid}:${includePoses ? 'poses' : 'idle'}`] = now - 240000; }
+          if (icon?.failed === true) failed = true;
+          state.agentIconTimes[`${uid}:${includePoses ? 'poses' : 'idle'}`] = icon?.images && !icon.images.idle ? backoff : now;
+        } catch { failed = true; delete state.agentIcons[uid]; state.agentIconTimes[`${uid}:${includePoses ? 'poses' : 'idle'}`] = backoff; }
       }
       refresh($);
     } catch { /* Presentation failure keeps existing media and never blocks agents. */ }
     finally { for (const key of keys) if (state.agentIconLoads.get(key) === ticket) state.agentIconLoads.delete(key); }
+  }));
+  // A slow backend can fail an icon: the shown Agents try again once after the backoff, not ten minutes later.
+  if (failed && !includePoses && !stale() && !state.agentIconRetry) {
+    const timer = $.clock.after(AGENT_ICON_BACKOFF_MS, () => {
+      state.agentIconRetry = null; state.timers = state.timers.filter(item => item !== timer);
+      if (agentIconPollWanted(state)) void loadAgentIcons($, state, rows(state.results['devtools.agents-list']?.data).map(agent => agent.uid)).catch(() => {});
+    });
+    state.timers.push(timer); state.agentIconRetry = timer;
   }
 }
 
-async function loadAgents($, state, offset = 0) {
+function showAgents($, state, result, offset, reread) {
+  if (result.status === 'success') {
+    if (state.agentAccount && state.agentAccount !== result.data?.account) clearAgents($, state);
+    state.agentAccount = result.data?.account || ''; state.agentOffset = offset;
+  }
+  state.results['devtools.agents-list'] = publicValue(result);
+  if (result.status === 'success') void loadAgentIcons($, state, rows(result.data).map(agent => agent.uid), false, { reread });
+}
+async function loadAgents($, state, offset = 0, reread = false) {
   if (!await ensureAgentHost($, state) || !state.fields.mcpEnvironment || state.preferencesLoading || state.closed) return;
-  const revision = ++state.agentListRevision, selection = context(state);
-  state.agentsLoading = true; refresh($);
+  const revision = ++state.agentListRevision, selection = context(state), account = signedInAccount(state);
+  const key = JSON.stringify([state.fields.backend, state.fields.mcpEnvironment, account, state.fields.agentSearch, offset]);
+  const current = () => revision === state.agentListRevision && selection === context(state) && !state.closed;
+  const cached = reread || !account ? null : rows(record(await $.store.get('agents-cache')).entries)
+    .find(entry => entry?.key === key && typeof entry.at === 'number' && entry.result?.status === 'success' && entry.result.data?.account === account);
+  const now = await $.clock.now();
+  if (!current()) return;
+  if (cached) {
+    showAgents($, state, cached.result, offset, false);
+    if (now - cached.at < AGENT_CACHE_MS) { state.agentsLoading = false; syncAgentIconPolling($, state); refresh($); return; }
+  }
+  state.agentsLoading = !cached; refresh($);
   try {
     const result = await execute($, state, request('devtools', 'agents-list', { backend: state.fields.backend,
       environmentUid: state.fields.mcpEnvironment, search: state.fields.agentSearch, limit: 25, offset }), true);
-    if (revision !== state.agentListRevision || selection !== context(state) || state.closed) return;
-    if (result.status === 'success') {
-      if (state.agentAccount && state.agentAccount !== result.data?.account) clearAgents($, state);
-      state.agentAccount = result.data?.account || ''; state.agentOffset = offset;
+    if (!current()) return;
+    showAgents($, state, result, offset, reread);
+    if (result.status === 'success' && result.data?.account === account) {
+      const entries = rows(record(await $.store.get('agents-cache')).entries).filter(entry => entry?.key !== key);
+      await $.store.set('agents-cache', { entries: [{ key, at: now, result: publicValue(result) }, ...entries].slice(0, AGENT_CACHE_ENTRIES) });
     }
-    state.results['devtools.agents-list'] = publicValue(result);
-    if (result.status === 'success') void loadAgentIcons($, state, rows(result.data).map(agent => agent.uid));
-  } finally { if (revision === state.agentListRevision && selection === context(state)) { state.agentsLoading = false; refresh($); } }
+  } finally { if (revision === state.agentListRevision && selection === context(state)) { state.agentsLoading = false; syncAgentIconPolling($, state); refresh($); } }
+}
+
+// Agent icons change in Command Center without any event reaching the pane. While the pane shows
+// the Agents section, the listed agents' idle icons are re-checked every ten minutes with the ETags
+// the hook holds, through the worker's shared cache; a changed one is redrawn. Nothing polls while the
+// pane is closed or another section is shown, and a long-open section pauses after four hours
+// until Refresh. Poses still load with Details and Talk only.
+const AGENT_ICON_POLL_MS = AGENT_CACHE_MS, AGENT_ICON_POLL_LIMIT = 24;
+function agentIconPollWanted(state) {
+  return !state.closed && state.paneOpen && state.tab === 'Agents' && !!state.fields.mcpEnvironment && !!state.agentAccount
+    && rows(state.results['devtools.agents-list']?.data).length > 0 && state.agentIconPolls < AGENT_ICON_POLL_LIMIT;
+}
+/** Start or stop the icon timer so it matches what is shown. */
+function syncAgentIconPolling($, state) {
+  const wanted = agentIconPollWanted(state);
+  if (!wanted && state.agentIconTimer) {
+    const timer = state.agentIconTimer;
+    state.agentIconTimer = null; timer.cancel();
+    state.timers = state.timers.filter(item => item !== timer);
+  }
+  if (wanted && !state.agentIconTimer) {
+    const timer = $.clock.every(AGENT_ICON_POLL_MS, () => { void pollAgentIcons($, state).catch(() => {}); });
+    state.timers.push(timer); state.agentIconTimer = timer;
+  }
+}
+async function pollAgentIcons($, state) {
+  if (!agentIconPollWanted(state)) { syncAgentIconPolling($, state); return; }
+  state.agentIconPolls++;
+  const uids = rows(state.results['devtools.agents-list']?.data).map(agent => agent.uid);
+  if (uuid(state.agentDetail?.uid) && !uids.includes(state.agentDetail.uid)) uids.push(state.agentDetail.uid);
+  // Due at the tick: an icon loaded since the timer started is half an interval old at least.
+  await loadAgentIcons($, state, uids, false, { maxAge: AGENT_ICON_POLL_MS / 2 });
+  if (!agentIconPollWanted(state)) syncAgentIconPolling($, state);
 }
 
 async function getAgent($, state, uid) {

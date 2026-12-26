@@ -9,6 +9,8 @@ test('large MCP catalogs remain usable within the native Select limit', async ($
   on('command.register', () => ({value:{command:'ms'}}));
   on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
   on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input), q = envelope.request.request;
     const data = q.action === 'mcp-environments' ? [{uid:'env',name:'Production'}]
       : ['mcp-list','mcp-discover'].includes(q.action) ? [{resource_release_uid:'release',name:'CRM',mcp_connection:{organization_environment_uid:'env'}}]
@@ -45,6 +47,8 @@ test('setup keeps progress beside disabled controls across native pane remounts'
   on('command.register', () => ({value:{command:'ms'}}));
   let setups = 0;
   on('process.spawn', async function* ($, e, next) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input), q = envelope.request.request;
     if (q.action === 'setup') {
       setups++;
@@ -117,6 +121,8 @@ test('Projects renders native branch links and confirms local setup before openi
   // Selecting an environment registers the read-only deployment status tool.
   on('tool.register',($,e)=>({value:{tool:`mcp__mainsequence__${e.name}`}}));
   on('process.spawn',async function*($,e){
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope=JSON.parse(e.input),q=envelope.request.request;requests.push(q);let data={};
     if(q.action==='workspace-preferences')data={backend:'https://fixture.example',baseDir:'/fixture/repos'};
     if(q.action==='mcp-environments')data=[{uid:id(2),name:'Research'}];
@@ -150,6 +156,8 @@ test('Desktop pane renders native controls and dispatches a confirmed structured
   on('ui.open', () => ({ value: undefined }));
   on('command.register', () => ({ value: { command: 'ms' } }));
   on('process.spawn', async function* ($, e, next) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope = JSON.parse(e.input);
     requests.push(envelope.request);
     yield { stream: 'stdout', text: JSON.stringify({ type: 'result', id: envelope.id,
@@ -162,6 +170,7 @@ test('Desktop pane renders native controls and dispatches a confirmed structured
   expect(await ui.find({ key: 'tab-Home' })).toBeDefined();
   expect(await ui.find({ key: 'tab-Settings' })).toBeDefined();
   await ui.press({ key: 'tab-Settings' });
+  await ui.press({ key: 'toggle-workspace' });
   await ui.input({ key: 'field-backend', text: 'https://fixture.example' });
   await clock.settle();
   await ui.press({ key: 'auth-status' });
@@ -195,6 +204,8 @@ test('Desktop cancellation closes a waiting native process stream without waitin
   on('ui.open', () => ({ value: undefined }));
   on('command.register', () => ({ value: { command: 'ms' } }));
   on('process.spawn', async function* ($, e, next) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     if(JSON.parse(e.input).request.request.action==='workspace-preferences'){yield {stream:'stdout',text:JSON.stringify({type:'result',id:JSON.parse(e.input).id,result:{schemaVersion:1,status:'success',summary:'Defaults',data:{backend:'https://api.main-sequence.app',baseDir:'/fixture/user/mainsequence'}}})+'\n'};return {value:{code:0,signal:null}};}
     try {
       yield { stream: 'stdout', text: JSON.stringify({ type: 'progress', message: 'Fixture waiting' }) + '\n' };
@@ -235,6 +246,8 @@ test('MainSequence login uses shared auth while native Claude credentials remain
   on('ui.open', () => ({ value: undefined }));
   on('command.register', () => ({ value: { command: 'ms' } }));
   on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope=JSON.parse(e.input); requests.push(envelope.request);
     if(envelope.request.request.action==='login')signedIn=true;
     yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:envelope.request.request.action,status:'success',summary:'Fixture complete',data:{authenticated:signedIn,username:'fixture@example.test'}}})+'\n'};
@@ -273,6 +286,8 @@ test('Agents opens a bound session and fills the native draft without submitting
   // Capture the submitted prompt before inference: this test never contacts a model or real agent.
   on('prompt.submit',($,e)=>{prompts.push(e);return {drop:'Captured by the isolated test; no inference runs.'};});
   on('process.spawn',async function*($,e){
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope=JSON.parse(e.input),r=envelope.request.request;requests.push(r);let data={};
     if(r.action==='workspace-preferences')data={backend:'https://fixture.example',baseDir:'/fixture/user/mainsequence'};
     if(r.action==='auth-status')data={authenticated:true,username:'fixture@example.test'};
@@ -369,6 +384,8 @@ test('Ontology native startup adds both distinct repositories with exact saved p
   const added=[];
   on('command.run',{command:'add-dir'},($,e)=>{added.push(e.args);return {text:`Added ${e.args} as a working directory for this session`};});
   on('process.spawn',async function*($,e){
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope=JSON.parse(e.input),q=envelope.request.request;
     yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Fixture complete',data:q.action==='read-project-workspace'?workspace:{}}})+'\n'};
     return {value:{code:0,signal:null}};
@@ -393,6 +410,8 @@ test('Deployments: the Code detail opens a recorded workflow run with its timeli
   on('ui.open',()=>({value:undefined}));on('command.register',()=>({value:{command:'ms'}}));
   on('tool.register',($,e)=>({value:{tool:`mcp__mainsequence__${e.name}`}}));
   on('process.spawn',async function*($,e){
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
     const envelope=JSON.parse(e.input),q=envelope.request.request;requests.push(q);let data:any={};
     if(q.action==='workspace-preferences')data={backend:'https://fixture.example',baseDir:'/fixture/repos'};
     if(q.action==='auth-status')data={authenticated:true,username:'fixture@example.test'};
@@ -426,5 +445,300 @@ test('Deployments: the Code detail opens a recorded workflow run with its timeli
   expect(await ui.find({key:`deploy-open-${owned}`})).toBeDefined();
   await ui.press({key:'deploy-back'});await clock.settle();
   expect(await ui.find({key:'sync'}),'Back returns to the Code detail').toBeDefined();
+  await ui.unmount();
+});
+
+test('the header offers a published plugin update and runs Claude’s updater only after confirmation', async ($, on) => {
+  const clock = mock.clock(on, {now:1000}); mock.store(on); mock.env(on, {HOME:'/fixture/user'});
+  on('session.cwd', () => ({value:'/fixture/project'}));
+  on('session.id', () => ({value:'plugin-update'}));
+  on('session.version', () => ({value:{version:'2.1.299'}}));
+  on('session.start', ($, e) => ({cwd:e.cwd}));
+  on('command.register', () => ({value:{command:'ms'}}));
+  const actions: string[] = [];
+  on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
+    const envelope = JSON.parse(e.input), q = envelope.request.request;
+    actions.push(q.action);
+    const data = q.action === 'plugin-version' ? {running:'0.0.1',installed:'0.0.1',latest:'9.9.9',status:'update_available',updateSupported:true}
+      : q.action === 'plugin-update' ? {running:'0.0.1',previous:'0.0.1',installed:'9.9.9',status:'restart_required'} : {};
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Fixture complete',data}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});
+  const ui = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
+  await clock.settle();
+  expect(await ui.find({type:'Button',text:'Update to 9.9.9'})).toBeDefined();
+  await ui.press({key:'plugin-update'}); await clock.settle();
+  expect(actions.includes('plugin-update'), 'updating waits for confirmation').toBe(false);
+  await ui.press({key:'confirm-action'}); await clock.settle();
+  expect(actions.filter(action => action === 'plugin-update').length).toBe(1);
+  expect(await ui.find({type:'Text',text:'9.9.9 installed · start a new Code session'})).toBeDefined();
+  expect(await ui.find({key:'plugin-update'})).toBeUndefined();
+  await ui.unmount();
+});
+
+test('a native pane opens on what another session left and shares its own section change', async ($, on) => {
+  const backend = 'https://api.main-sequence.app', clock = mock.clock(on, {now:1000});
+  const store: Record<string, unknown> = {
+    settings: {backend, baseDir:'/shared/repos', commandCenterUrl:'https://cc.example'},
+    'mcp-environments': {[backend]:'prod'},
+    'pane-view': {tab:'Tools', context:`${backend}\nprod`, search:{project:'',agent:'',code:'',mcp:''}, codeFilter:'all', code:null, deploy:null,
+      project:{uid:'',list:false,offset:0}, tools:{view:'list',uid:''}, agent:{uid:'',offset:0}},
+    'activity:other-session': {at:1000, session:'other-project', operations:[{id:'other-1', title:'Install dependencies', context:'/work/other',
+      label:'devtools · install', status:'running', progress:'Installing…', startedAt:900}]},
+  };
+  // What another session left in the plugin store, and what this one writes.
+  const writes: string[] = [];
+  on('store.get', ($, e) => ({value:store[e.key]}));
+  on('store.keys', () => ({value:Object.keys(store)}));
+  on('store.set', ($, e) => { store[e.key] = e.value; writes.push(e.key); return {value:undefined}; });
+  on('store.delete', ($, e) => { delete store[e.key]; return {value:undefined}; });
+  mock.env(on, {HOME:'/fixture/user'});
+  on('session.cwd', () => ({value:'/fixture/project'}));
+  on('session.id', () => ({value:'shared-native'}));
+  on('session.version', () => ({value:{version:'2.1.299'}}));
+  on('session.start', ($, e) => ({cwd:e.cwd}));
+  on('command.register', () => ({value:{command:'ms'}}));
+  on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
+  on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
+    const envelope = JSON.parse(e.input), q = envelope.request.request;
+    const data = q.action === 'auth-status' ? {authenticated:true, username:'native@example.test'}
+      : q.action === 'mcp-environments' ? [{uid:'research',name:'Research'},{uid:'prod',name:'Production'}]
+      : q.action === 'mcp-catalog' ? {definitions:[], bindings:{}, unavailable:[], retained:0} : q.action === 'mcp-list' || q.action === 'mcp-discover' ? [] : {};
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Ready',data}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});
+  const ui = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
+  await clock.settle(); await clock.advance(5000); await clock.settle();
+  expect((await ui.find({key:'tab-Tools'}))?.props.variant).toBe('primary');
+  expect((await ui.find({key:'mcp-environment'}))?.props.value).toBe('prod');
+  expect((await ui.find({key:'tab-Activity'}))?.props.label).toBe('1 running');
+  await ui.press({key:'tab-Activity'}); await clock.settle();
+  expect((await ui.find({key:'activity-row-other-1'}))?.text).toContain('Session other-project');
+  expect(await ui.find({key:'cancel-other-1'})).toBeUndefined();
+  await ui.press({key:'tab-Settings'}); await clock.settle();
+  expect(await ui.find({key:'field-baseDir'})).toBeUndefined();
+  await ui.press({key:'toggle-workspace'}); await clock.settle();
+  expect((await ui.find({key:'field-baseDir'}))?.props.value).toBe('/shared/repos');
+  expect((await ui.find({key:'field-commandCenterUrl'}))?.props.value).toBe('https://cc.example');
+  await clock.advance(300); await clock.settle();
+  expect(writes).toContain('pane-view');
+  expect(writes).not.toContain('settings');
+  await ui.unmount();
+});
+
+test('a login ending within a day is warned above the composer and in the pane, and shown signed out at its end', async ($, on) => {
+  const endsAt = new Date(2026, 10, 6, 12, 30).getTime();
+  // Half an hour before the end: the pane's own polling stays within what the kit's clock resolves in one move.
+  const clock = mock.clock(on, {now:new Date(2026, 10, 6, 12, 0).getTime()}); mock.store(on); mock.env(on, {HOME:'/fixture/user'});
+  on('session.cwd', () => ({value:'/fixture/project'}));
+  on('session.id', () => ({value:'login-end'}));
+  on('session.version', () => ({value:{version:'2.1.299'}}));
+  on('session.start', ($, e) => ({cwd:e.cwd}));
+  on('command.register', () => ({value:{command:'ms'}}));
+  const notices: string[] = [];
+  on('ui.notify', ($, e) => { notices.push(e.text); return {value:{isSent:false,reason:'no-surface'}}; });
+  on('ui.toast', ($, e) => { notices.push(e.text); return {value:undefined}; });
+  // Stands for Claude's own band above the composer, which the plugin's band joins.
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => { const { Text } = $.ui.resolve(e); return Text({ children: ['Existing composer band'] }); });
+  const checks: boolean[] = [];
+  on('process.spawn', async function* ($, e) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
+    const envelope = JSON.parse(e.input), q = envelope.request.request;
+    if (q.action === 'auth-status') checks.push(!!q.check);
+    const data = q.action === 'auth-status' ? {authenticated:clock.now() < endsAt, username:'fixture@example.test', sessionEndsAt:new Date(endsAt).toISOString()} : {};
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Fixture complete',data}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});
+  await clock.settle();
+  let band = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'AbovePrompt',props:{}});
+  expect(await band.find({type:'Text',text:'MainSequence session ends today at 12:30'})).toBeDefined();
+  expect(await band.find({type:'Button',text:'Sign in again'})).toBeDefined();
+  await band.unmount();
+  let pane = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
+  expect(await pane.find({type:'Text',text:'◌ Your MainSequence session ends today at 12:30. Sign in again to keep working.'})).toBeDefined();
+  await pane.unmount();
+  await clock.advance(1500);
+  expect(notices).toEqual(['Your MainSequence session ends today at 12:30. Sign in again to keep working.', 'Your MainSequence session ends today at 12:30. Sign in again to keep working.']);
+  await clock.set(endsAt + 60_000); await clock.advance(1500);
+  band = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'AbovePrompt',props:{}});
+  expect(await band.find({type:'Text',text:'MainSequence session ended today at 12:30'})).toBeDefined();
+  await band.unmount();
+  pane = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
+  expect(await pane.find({type:'Text',text:'Your MainSequence session ended today at 12:30.'})).toBeDefined();
+  expect(await pane.find({key:'login'})).toBeDefined();
+  await pane.unmount();
+  expect(notices.at(-1)).toBe('Your MainSequence session ended today at 12:30. Sign in again from MainSequence.');
+  expect(checks.includes(true), 'the end is known without asking the backend').toBe(false);
+});
+
+test('a sign-in waiting for the browser offers its link to copy and says when macOS keeps a browser from it', async ($, on) => {
+  const endsAt = new Date(2026, 10, 2, 7, 16).getTime();
+  const clock = mock.clock(on, {now:new Date(2026, 10, 6, 12, 0).getTime()}); mock.store(on); mock.env(on, {HOME:'/fixture/user'});
+  on('session.cwd', () => ({value:'/fixture/project'}));
+  on('session.id', () => ({value:'sign-in-link'}));
+  on('session.version', () => ({value:{version:'2.1.299'}}));
+  on('session.start', ($, e) => ({cwd:e.cwd}));
+  on('command.register', () => ({value:{command:'ms'}}));
+  on('ui.notify', () => ({value:{isSent:false,reason:'no-surface'}}));
+  const toasts: string[] = [], copies: Array<{ text: string; surface?: string }> = [];
+  on('ui.toast', ($, e) => { toasts.push(e.text); return {value:undefined}; });
+  on('ui.copy', ($, e) => { copies.push({ text: e.text, surface: e.surface }); return {value:{isCopied:true}}; });
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => { const { Text } = $.ui.resolve(e); return Text({ children: ['Existing composer band'] }); });
+  const url = 'http://dev-backend.test:8000/auth/cli/authorize/?client_id=mainsequence-claude-desktop-plugin&state=fixture-state';
+  let closed = false;
+  on('process.spawn', async function* ($, e, next) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
+    const envelope = JSON.parse(e.input), q = envelope.request.request;
+    if (q.action === 'login') {
+      try {
+        yield {stream:'stdout',text:JSON.stringify({type:'browser',id:envelope.id,url,localNetwork:true})+'\n'};
+        yield {stream:'stdout',text:JSON.stringify({type:'progress',id:envelope.id,message:'Waiting for you to sign in in your browser…'})+'\n'};
+        await new Promise(resolve => next.signal.addEventListener('abort', resolve, { once: true }));
+        return {value:{code:null,signal:'SIGTERM'}};
+      } finally { closed = true; }
+    }
+    const data = q.action === 'auth-status' ? {authenticated:false, username:'fixture@example.test', sessionEndsAt:new Date(endsAt).toISOString()} : {};
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Fixture complete',data}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});
+  await clock.settle();
+  const pane = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
+  await pane.press({key:'login'}); await clock.settle();
+  expect(await pane.find({key:'sign-in-waiting'}), 'the pane shows the waiting sign-in').toBeDefined();
+  expect(await pane.find({type:'Text',text:'Waiting for you to sign in in your browser'})).toBeDefined();
+  const band = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'AbovePrompt',props:{}});
+  expect(await band.find({type:'Button',text:'Copy sign-in link'}), 'the band offers the link').toBeDefined();
+  await band.unmount();
+  await pane.press({key:'sign-in-copy'}); await clock.settle();
+  expect(copies).toEqual([{ text: url, surface: 'desktop' }]);
+  expect(toasts).toContain("Sign-in link copied. Paste it into your browser's address bar.");
+  await pane.press({key:'sign-in-cancel'}); await clock.settle();
+  expect(closed, 'Cancel stops the waiting sign-in').toBe(true);
+  expect(await pane.find({key:'sign-in-waiting'})).toBeUndefined();
+  await pane.unmount();
+});
+
+test('a browser with Local Network turned off is named in the pane and the band, in the host’s error colour', async ($, on) => {
+  const endsAt = new Date(2026, 10, 2, 7, 16).getTime();
+  const clock = mock.clock(on, {now:new Date(2026, 10, 6, 12, 0).getTime()}); mock.store(on); mock.env(on, {HOME:'/fixture/user'});
+  on('session.cwd', () => ({value:'/fixture/project'}));
+  on('session.id', () => ({value:'sign-in-blocked'}));
+  on('session.version', () => ({value:{version:'2.1.299'}}));
+  on('session.start', ($, e) => ({cwd:e.cwd}));
+  on('command.register', () => ({value:{command:'ms'}}));
+  on('ui.notify', () => ({value:{isSent:false,reason:'no-surface'}}));
+  on('ui.render', { component: 'AbovePrompt' }, ($, e) => { const { Text } = $.ui.resolve(e); return Text({ children: ['Existing composer band'] }); });
+  const url = 'http://dev-backend.test:8000/auth/cli/authorize/?client_id=mainsequence-claude-desktop-plugin&state=fixture-state';
+  on('process.spawn', async function* ($, e, next) {
+    // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
+    const envelope = JSON.parse(e.input), q = envelope.request.request;
+    if (q.action === 'login') {
+      yield {stream:'stdout',text:JSON.stringify({type:'browser',id:envelope.id,url,localNetwork:true,address:'192.168.50.7',browser:{name:'Example Browser',access:'denied'}})+'\n'};
+      await new Promise(resolve => next.signal.addEventListener('abort', resolve, { once: true }));
+      return {value:{code:null,signal:'SIGTERM'}};
+    }
+    const data = q.action === 'auth-status' ? {authenticated:false, username:'fixture@example.test', sessionEndsAt:new Date(endsAt).toISOString()} : {};
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Fixture complete',data}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});
+  await clock.settle();
+  const pane = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
+  await pane.press({key:'login'}); await clock.settle();
+  expect(await pane.find({key:'sign-in-waiting'}), 'the pane shows the blocked sign-in').toBeDefined();
+  expect(await pane.find({type:'Text',text:"! Example Browser can't reach dev-backend.test (192.168.50.7): Local Network is off"})).toBeDefined();
+  expect(await pane.find({type:'Text',text:"Example Browser has Local Network turned off in macOS, so it can't open the sign-in page on dev-backend.test (192.168.50.7). Turn on Example Browser in System Settings → Privacy & Security → Local Network, quit Example Browser (⌘Q) and reopen it, then sign in again."})).toBeDefined();
+  const band = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'AbovePrompt',props:{}});
+  expect(await band.find({type:'Text',text:"Example Browser can't reach dev-backend.test (192.168.50.7): Local Network is off"}), 'the band names the browser').toBeDefined();
+  await band.unmount();
+  await pane.press({key:'sign-in-cancel'}); await clock.settle();
+  await pane.unmount();
+});
+
+test('on Windows the launcher runs once in Windows PowerShell, and workers start on the program it chose', async ($, on) => {
+  const clock = mock.clock(on, {now:1000}); mock.store(on); mock.env(on, {USERPROFILE:'C:\\fixture\\user', SystemRoot:'C:\\Windows'});
+  on('session.cwd', () => ({value:'C:\\fixture\\project'}));
+  on('session.id', () => ({value:'windows-session'}));
+  on('session.version', () => ({value:{version:'2.1.299'}}));
+  on('session.info', () => ({value:{platform:'windows'}}));
+  on('session.start', ($, e) => ({cwd:e.cwd}));
+  on('command.register', () => ({value:{command:'ms'}}));
+  on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
+  const program = 'C:\\fixture\\user\\AppData\\Roaming\\MainSequenceCLI\\programs\\mainsequence-claude-v1.0.0-win32-x64\\mainsequence-claude.exe';
+  const spawns = [];
+  on('process.spawn', async function* ($, e) {
+    spawns.push({argv:e.argv, env:e.env});
+    // Windows PowerShell ends its line with CRLF.
+    if (e.argv.includes('--prepare')) { yield {stream:'stdout',text:`program ${program}\r\n`}; return {value:{code:0,signal:null}}; }
+    const envelope = JSON.parse(e.input), q = envelope.request.request;
+    const data = q.action === 'mcp-environments' ? [{uid:'env',name:'Production'}] : ['mcp-list','mcp-discover'].includes(q.action) ? [] : {};
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Ready',data}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'C:\\fixture\\project',surface:'desktop',isInteractive:true});
+  const ui = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
+  await clock.settle(); await ui.press({key:'tab-Tools'}); await clock.settle();
+  const prepares = spawns.filter(spawn => spawn.argv.includes('--prepare'));
+  expect(prepares).toHaveLength(1);
+  expect(prepares[0].argv.slice(0, 7)).toEqual(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File']);
+  expect(prepares[0].argv[7].endsWith('\\runtime\\mainsequence-run.ps1')).toBe(true);
+  expect(prepares[0].argv[9].endsWith('\\dist\\claudeRunner.js')).toBe(true);
+  const workers = spawns.filter(spawn => !spawn.argv.includes('--prepare'));
+  expect(workers.length > 0).toBe(true);
+  for (const worker of workers) {
+    expect(worker.argv).toEqual([program, 'claudeRunner']);
+    expect(typeof worker.env?.MAINSEQUENCE_PLUGIN_ROOT).toBe('string');
+  }
+  await ui.unmount();
+});
+
+test('Home shows the platform’s tutorials, open at the step the person is on, and changes a step', async ($, on) => {
+  const clock=mock.clock(on,{now:1000});mock.store(on);mock.env(on,{HOME:'/fixture/user'});
+  on('session.cwd',()=>({value:'/fixture/project'}));on('session.id',()=>({value:'native-tutorial-test'}));
+  on('session.version',()=>({value:{version:'2.1.295'}}));on('session.start',($,e)=>({cwd:e.cwd}));
+  on('ui.open',()=>({value:undefined}));on('ui.toast',()=>({value:undefined}));
+  on('command.register',()=>({value:{command:'ms'}}));on('tool.register',($,e)=>({value:{tool:`mcp__mainsequence__${e.name}`}}));
+  const requests=[]; let migrated=false;
+  const label=key=>key[0].toUpperCase()+key.slice(1).replaceAll('_',' ');
+  const checklist=()=>{
+    const rows=[['connect_cloud','platform_setup','done'],['install_metatables','projects','done'],['push_tutorial_repository','own_project','done'],['run_migration_job','own_project',migrated?'done':'todo'],['run_market_job','own_project','todo']];
+    const steps=rows.map(([key,tutorial,status],index)=>({key,tutorial,status,scope:'user',place:tutorial==='own_project'?'harness':'command_center',turnedOff:false,completedAt:null,completedHow:null,answer:null,description:null,
+      repositoryName:tutorial==='own_project'?'example-tutorial':null,number:index+1,title:label(key),label:label(status),scopeLabel:'User',placeLabel:tutorial==='own_project'?null:'Command center',
+      actions:status==='done'?[{action:'redo',label:'Redo'}]:[{action:'mark_done',label:'Mark done'},{action:'turn_off',label:'Turn off'}]}));
+    const tutorials=['platform_setup','projects','own_project'].map((key,index)=>{const own=steps.filter(step=>step.tutorial===key),done=own.filter(step=>step.status==='done').length;
+      return {key,title:label(key),number:index+1,stepKeys:own.map(step=>step.key),done,total:own.length,settled:done===own.length};});
+    return {steps,tutorials,done:steps.filter(step=>step.status==='done').length,total:5,currentStepKey:migrated?'run_market_job':'run_migration_job',currentTutorialKey:'own_project',settled:false,unreadable:0};
+  };
+  on('process.spawn',async function*($,e){
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
+    const envelope=JSON.parse(e.input),r=envelope.request.request;requests.push(r);let data={};
+    if(r.action==='workspace-preferences')data={backend:'https://fixture.example',baseDir:'/fixture/user/mainsequence'};
+    if(r.action==='auth-status')data={authenticated:true,username:'fixture@example.test'};
+    if(r.action==='onboarding-step')migrated=true;
+    if(r.action==='onboarding'||r.action==='onboarding-step')data=checklist();
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:r.action,status:'success',summary:'Fixture complete',data}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});await clock.settle();
+  const ui=await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});await clock.settle();
+  for(const text of ['Tutorial','3 of 5 done','3. Own project','Step 2 of 3','Run migration job','example-tutorial','Todo'])expect(await ui.find({type:'Text',text}),text).toBeDefined();
+  for(const key of ['toggle-tutorial-platform_setup','toggle-tutorial-projects','tutorial-show-push_tutorial_repository','tutorial-show-run_market_job'])expect(await ui.find({key}),key).toBeDefined();
+  expect(await ui.find({key:'tutorial-show-connect_cloud'})).toBeUndefined();
+  await ui.press({key:'toggle-tutorial-platform_setup'});
+  expect(await ui.find({key:'tutorial-show-connect_cloud'})).toBeDefined();
+  await ui.press({key:'tutorial-run_migration_job-mark_done'});await clock.settle();
+  expect(requests.filter(r=>r.action==='onboarding-step').map(r=>[r.stepKey,r.stepAction])).toEqual([['run_migration_job','mark_done']]);
+  expect(await ui.find({type:'Text',text:'Step 3 of 3'})).toBeDefined();
   await ui.unmount();
 });

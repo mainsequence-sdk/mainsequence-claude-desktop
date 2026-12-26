@@ -58,14 +58,16 @@ reduced-motion preference kept all six samples on frame zero. Page-only motion
 emulation did not propagate into nested SVG images; live operating-system motion
 and manually overridden theme preferences have not been independently verified.
 
-The platform permits icons up to 512 KiB and 512 px; Claude’s Svg markup limit is 128 KiB,
-and Claude draws icons at 20–32 px. A static PNG that would not fit, or that is heavier than
-32 KiB, is decoded and shrunk in the worker to at most 128 px (nearest pixel for
-`pixelated` icons, an alpha-weighted average otherwise) and re-encoded, so a 512 px
-Command Center icon of about 105 KB is embedded as roughly 12 KB. Animated icons keep
-their frames while they fit; when they do not, their frame-zero still is used and shrunk
-the same way. The backend limit is tracked in
-[tdag-django#1136](https://github.com/Main-Sequence-Server-Side/tdag-django/issues/1136).
+The platform permits icons up to 512 KiB and 512 px, and Claude draws icons at 20–32 px.
+The engine accepts Svg markup up to 128 KiB, but Desktop does not draw everything it
+accepts: in the live app, animated Agent icons of 43–45 KB never appeared while every one
+up to 40 KB did. Every icon the pane draws is therefore at most 32 KiB of markup. An
+animated icon keeps its frames only within that; a heavier one is drawn as its frame-zero
+still, a few KB. A PNG still heavier than that is decoded and shrunk in the worker (to at
+most 128 px, smaller when needed; nearest pixel for `pixelated` icons, an alpha-weighted
+average otherwise) and re-encoded, so a 512 px Command Center icon of about 105 KB is
+embedded as roughly 12 KB. The hook applies the same bound to records an older worker
+cached.
 The adapter first tries the animated widget, then its frame-zero still, then a shrunk
 PNG still, and draws no image only when none of these fits (for example an oversized
 SVG, which is never rasterized). It never truncates SVG markup or changes the stored
@@ -80,10 +82,34 @@ visible Agent UUIDs are accepted. Credentials stay in the public devtools sessio
 service; only bounded embedded image sources cross the private worker channel.
 They are excluded from Activity, model tool results and the plugin store.
 
-Idle assets load in batches of at most four visible Agents. Details/Talk preload
-up to twelve declared poses for one Agent. Requests share an in-flight guard and
-a five-minute in-memory cache. A failed read gets a one-minute backoff; a failed
-media refresh keeps an existing image. Refresh forces revalidation. Backend,
-account, environment and host-session changes discard presentation state; late
-old-context responses cannot repopulate it. There is no on-disk media cache or
-background animation timer.
+Idle assets load in batches of at most eight visible Agents. Every batch has its own
+worker and they run at the same time; a worker reads the environment's directory once
+and its icons four at a time, so a page of Agents gets its icons together instead of
+one batch after another. Details/Talk preload up to twelve declared poses for one Agent.
+Requests share an in-flight guard and a ten-minute in-memory cache. A failed read (a slow
+backend's timeout, an error status) gets a one-minute backoff, after which the shown Agents
+ask for it again once; a failed media refresh keeps an existing image. Backend, account,
+environment and host-session changes discard presentation state; late old-context
+responses cannot repopulate it. There is no background animation timer.
+
+Idle icons are also shared by every Claude session for ten minutes. The worker keeps
+them, with their tags, in one file per backend, environment and account under the
+MainSequence state folder (`claude-desktop/agent-icons`, owner-only). Within ten minutes
+of any session reading an icon, another session's worker answers it from that file
+without contacting the backend. An Agent the directory lists without an icon is
+remembered the same way; a read that failed is never kept, so the next request tries
+again. Poses are not kept there. The file holds image markup and tags only, never
+credentials.
+
+An icon changed in Command Center reaches an open pane on its own within ten minutes.
+While the pane stays on Agents the hook re-checks the listed Agents' idle icons every
+ten minutes, through the shared file. **Refresh** reads the list and every icon from
+the backend at once. A re-check sends the backend the entity tag (`ETag`) it holds for
+each drawn icon as `If-None-Match`, on the canonical icon route only. An icon the backend
+answers with 304, or with 200 and the same tag (the route sends tags but does not yet
+answer conditional requests, so the worker compares them itself and drops the bytes
+unread), keeps its image and tag; a changed one arrives with its new tag and is redrawn;
+a failed re-check keeps the drawn icon. The timer stops when the pane closes or another
+section is shown, and a section left open pauses re-checking after four hours until
+Refresh. Poses are still read with Details and Talk only. Icons and tags never enter
+the plugin store.

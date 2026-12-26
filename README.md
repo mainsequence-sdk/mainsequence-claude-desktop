@@ -1,183 +1,200 @@
-# MainSequence for Claude Desktop Code
+# MainSequence for Claude Desktop
 
-MainSequence adds one native developer-tools pane with a status header and five
-sections: **Home, Code, Projects, Agents and Tools**. The header shows the signed-in
-account, the organization environment, running operations (which open **Activity**)
-and **Settings**, where MainSequence browser login, session renewal, connection checks
-and workspace settings live. The pane uses the MainSequence emblem and Claude's own
-theme; it adds no strip above the prompt.
+MainSequence for Claude Desktop puts your MainSequence account inside Claude Desktop's
+Code sessions: one native pane with **Home, Code, Projects, Agents, Tools** and **Releases**, agent
+conversations from Claude's own composer, project MCP tools Claude can call, and the
+deployment status of your repositories. It is the plugin `mainsequence` in the
+`mainsequence-desktop` marketplace, distributed as a ZIP from this repository's releases.
 
-[Version **0.4.11**](https://github.com/mainsequence-sdk/mainsequence-claude-desktop/releases/tag/v0.4.11)
-is the pane redesign: lists of rows instead of dropdowns, one
-primary action per view, status colours, disabled-with-reason controls, confirmations
-that keep the navigation visible, and `/ms @agent <message>` naming the receiving agent.
-
-The current local build adds [animated agent icons](docs/agent-icons.md) to the
-directory, details and conversation UI, using the platform’s existing icon assets.
-
-[Version **0.4.4**](https://github.com/mainsequence-sdk/mainsequence-claude-desktop/releases/tag/v0.4.4)
-uses Claude's native theme and compact agent rows: name, details and Talk on the
-same row. Section buttons have no surrounding cards or custom colors.
-Talk opens or resumes the selected agent's session using Claude's session ID and
-prefills the existing input without sending. Each agent keeps its own status.
-
-[Version **0.4.3**](https://github.com/mainsequence-sdk/mainsequence-claude-desktop/releases/tag/v0.4.3) adds a persistent **MainSequence** button in the Code session
-footer. It reopens the existing pane after it is closed;
-`/ms` remains an optional fallback. Opening the pane does not submit a chat prompt
-or save settings. See [verification](docs/claude-desktop-verification.md) for native
-and live Desktop evidence.
-
-[Version **0.4.2**](https://github.com/mainsequence-sdk/mainsequence-claude-desktop/releases/tag/v0.4.2) adds [environment-scoped agents and direct conversation through
-Claude](docs/agents.md). MCP and Agents share the selected environment; agent
-introductions and approved follow-ups use the existing MainSequence gateway.
-
-Version **0.4.1** adds editable workspace defaults and an organization-environment
-selector that scopes MCP discovery and tool use. Saved settings take precedence,
-and defaults work without saving.
-
-Version **0.4.0** removed Claude account switching, rotation, quota controls,
-credential overrides and account workers. Claude manages its own accounts and model
-providers. Existing credentials, saved profiles and provider configuration are
-retained; this release has no account migration or deletion routine.
+It is built on the shared [MainSequence developer tooling](https://github.com/mainsequence-sdk/mainsequence-devtools),
+which also powers the [VS Code extension](https://github.com/mainsequence-sdk/ms-vscode-extension)
+and the [Codex plugin](https://github.com/mainsequence-sdk/mainsequence-codex-plugin).
+One saved sign-in on your machine serves all three and the `mainsequence` and
+`command-center-sdk` command lines. Each of the three signs in once itself, so
+MainSequence records that you connected it.
 
 ## Install
 
-Use the published marketplace in Claude Desktop: **Customize → Plugins → Add
-marketplace → Add from repository**, then enter
-`https://github.com/mainsequence-sdk/mainsequence-claude-desktop.git`.
-Install MainSequence from `mainsequence-desktop` and enable it in a local Code
-session. The marketplace serves the published version; a local build does not
-update it. Node 22+ is required.
+You need Claude Desktop with local Code sessions and plugin support (the plugin's startup
+guard requires the bundled Code engine 2.1.286 or newer) and a MainSequence account.
+You don't need to install Node.js. Each release comes with a MainSequence program for
+macOS (Apple silicon and Intel), Linux (x64 and arm64) and Windows (x64 and arm64): the plugin's worker and Node.js
+in one executable. A machine without Node.js 22 or newer downloads its program once per
+version (about 30 MB, checked against the SHA-256 pinned in the plugin); a machine with
+Node.js 22 or newer runs the plugin on it and downloads nothing. Repository setup needs Git and SSH; Python repositories need `uv`,
+Vite + React repositories need npm; local image builds need Docker with buildx. None of
+these are installed silently. The plugin runs on macOS, Linux and Windows; on Windows the
+shared sign-in is kept in Credential Manager.
 
-For an approved local build, use the ZIP produced by `npm run pack:claude` with
-Claude's **Add plugin → Upload plugin** flow. Restart existing Code sessions after
-upgrading from 0.3.x so the removed hooks cannot remain loaded in an old process.
-See [installation, features and upgrade behavior](docs/claude-desktop.md).
+Install it from a chat. In a local Code session of Claude Desktop, send:
 
-## Architecture and development
+```text
+Install the MainSequence plugin: run "$CLAUDE_CODE_EXECPATH" plugin install mainsequence --marketplace mainsequence-sdk/mainsequence-claude-desktop
+```
 
-This repository owns Claude UI, lifecycle hooks, worker transport, tests and
-releases. Shared functionality comes from the exact `@dev-mainsequence/devtools`
-package API and is bundled into the portable ZIP. Desktop needs no sibling checkout
-or runtime npm download.
+![Installing MainSequence from a Claude Desktop Code chat: send the message, press Allow once, then press MainSequence in a new Code session's footer](docs/images/install-from-chat.svg)
 
-Version **0.4.4** pins the public devtools **0.2.5** archive and implements
-[ADR 0005](docs/adr/0005-user-authored-agent-interactions.md). The lockfile records
-the registry URL and integrity. Use `npm ci --ignore-scripts` and the
-[coordinated release procedure](docs/agents.md#verification-and-coordinated-release).
+1. Claude shows the command and asks to run it. Press **Allow once**.
+2. Claude adds the `mainsequence-desktop` marketplace from this repository (over SSH, or
+   HTTPS without a GitHub key) and installs MainSequence for your user.
+3. Start a new Code session and press **MainSequence** in the session footer.
 
-Run `npm run release:check` after installing the exact dependency. Set
-`MS_CLAUDE_DESKTOP_BINARY` for native loader validation and simulator tests.
+`CLAUDE_CODE_EXECPATH` is the Claude engine running that session, so you need no
+separate `claude` command and no terminal. Every Code session shares the plugin.
 
-- [Architecture and dependency boundaries](docs/adr/0004-claude-desktop-mod.md)
-- [Agent interaction decision and verification requirements](docs/adr/0005-user-authored-agent-interactions.md)
-- [Distribution, updates and rollback](docs/claude-desktop-distribution.md)
-- [Verification and remaining host limitations](docs/claude-desktop-verification.md)
-- [Shared devtools source](https://github.com/mainsequence-sdk/mainsequence-devtools)
+Updating works the same way. Once the plugin is installed, the pane's **Update to …**
+button does it for you, or send:
 
-Signed terminal, changing the Code session's root, and container-session launching
-remain host limitations. Native layout chrome/placement is controlled by Claude.
+```text
+Update the MainSequence plugin: run "$CLAUDE_CODE_EXECPATH" plugin marketplace update mainsequence-desktop, then "$CLAUDE_CODE_EXECPATH" plugin update mainsequence@mainsequence-desktop
+```
 
-### 0.4.5 — prepare agents before writing
+You can also install it from Claude Desktop's settings: open **Customize → Plugins → Add
+marketplace → Add from repository**, enter
+`https://github.com/mainsequence-sdk/mainsequence-claude-desktop.git` and install
+**MainSequence** from `mainsequence-desktop`. From a terminal,
+`claude plugin install mainsequence --marketplace mainsequence-sdk/mainsequence-claude-desktop`
+does the same. An older `claude` that rejects `--marketplace` needs
+`claude plugin marketplace add mainsequence-sdk/mainsequence-claude-desktop` first, then
+`claude plugin install mainsequence@mainsequence-desktop`.
 
-Talk creates or resumes the same session and waits for the agent to become ready
-before prefilling Claude's existing input. Per-agent progress, cancellation and retry
-preserve drafts; no message is sent automatically. Explicit sends recheck readiness.
-Each agent also shows its default provider, model and thinking setting beneath its name.
-The shared implementation is devtools 0.2.6. MainSequence session renewal remains
-under Settings → MainSequence account → Manage account. Accounts, provider choices,
-saved settings and backend contracts require no migration.
+Either way the catalog points at a versioned ZIP with a pinned SHA-256; nothing is built
+or downloaded from npm on your machine. Start a new local Code session (enable the plugin
+there if it is off) and press **MainSequence** in the session footer to open the pane.
+Opening it submits no prompt and saves nothing. `/ms` opens it too.
 
-### 0.4.6 — MCP release connections
+The pane header always shows the plugin's version and whether a newer one is published.
+**Update to …** asks first, then runs Claude's own plugin updater; start a new Code
+session to use the new version. If the updater cannot run from the session, the pane
+lists the manual steps: refresh the marketplace, update the plugin and start a fresh Code
+session. `/reload-plugins` only reloads the installed copy. To install a specific build, download
+a release ZIP and use **Add plugin → Upload plugin**. To run MainSequence on a particular
+Node.js 22 or newer, set its path under **Settings → Advanced → Runtime & diagnostics →
+Executable overrides**.
 
-Claude bundles devtools 0.2.7 so releases whose detail responses omit `name` can
-connect, register tools and receive tool calls. Saved connections without a display
-name use the release UID in selectors, tool descriptions and availability errors.
-Connection identity, environment scoping and tool-call confirmations remain intact.
+## Sign in and choose an environment
 
-### 0.4.7 — repositories and MainSequence projects
+1. Press **Settings** in the pane header and choose **Sign in with browser**. The hosted
+   MainSequence login opens in your browser; account creation is part of that flow. The
+   session is saved in your operating system's credential store (the login Keychain on
+   macOS, Secret Service on Linux), where the VS Code extension, the Codex plugin and the
+   MainSequence command lines find it too. **Check connection**, and under **Manage
+   account** **Renew session** and **Sign out**, are in the same place. While the
+   sign-in waits, **Copy sign-in link** gives you the page to paste into another
+   browser. On macOS, a backend on your local network (such as `192.168.x.x`) loads only
+   in a browser allowed under System Settings → Privacy & Security → Local Network. The
+   pane reads that setting for your default browser and, when it is off, names the browser
+   and the address it can't reach.
+2. You don't need to change any workspace setting. The backend defaults to
+   `https://api.main-sequence.app`, and repositories go to the folder Codex and the
+   mainsequence CLI already use, otherwise `~/mainsequence`. If your organization runs its
+   own MainSequence deployment, set its API URL under **Settings → Advanced → Workspace**
+   before signing in. The repositories folder and the optional **Command Center URL** are
+   there too. The Command Center URL only makes project and repository links open in
+   Command Center instead of GitHub, and setting up projects never needs it. Edits apply
+   at once, with no Save step.
+3. Choose an **organization environment** in the pane header. Nothing is selected for
+   you, not even Production. Agents, MCPs, projects and deployments are shown for that
+   environment, and the MainSequence tools Claude calls are bound to it.
 
-Repository setup and SDK actions now live in **Code** (called Repositories and
-Current Repository in 0.4.7). **Projects** lists real MainSequence projects in the environment
-shared with MCP and Agents, with links to their repositories and exact branches.
-Set the optional Command Center URL in Settings for platform links; otherwise
-repository links use the authorized GitHub binding.
+MainSequence is one pane across your Code sessions: settings, the environment, the open
+section and Activity are the same in every session, whichever project it is in. Only the
+**This session** card on Home belongs to the session. See
+[One MainSequence across sessions](docs/claude-desktop.md#one-mainsequence-across-sessions).
 
-**Projects → select a project → Set up project locally** prepares missing
-repositories, creates or reuses its local Claude workspace and selects each
-assigned branch in an independent checkout. Existing edits are preserved and
-dirty branch switches stop with an explanation. Claude then opens the workspace
-through its native folder link, where you confirm the folder. Its displayed name
-matches the MainSequence project exactly. The enabled plugin then adds every
-repository to the new session using local `/add-dir` commands, without a model turn.
-See [local project setup](docs/claude-desktop.md#mainsequence-projects).
+## What you can do
 
-This version bundles devtools **0.2.8**, published to npm on 2026-10-20 from
-mainsequence-sdk/mainsequence-devtools#10 with provenance. `npm ci --ignore-scripts`
-installs it from the registry with the pinned integrity; `scripts/use-local-devtools.cjs`
-remains for testing an unpublished devtools archive. The ZIP includes the complete
-runtime; end users need no sibling checkout.
+- **Home.** A **Next steps** card until you have signed in, chosen an environment and a
+  repositories folder; **This session** with the Code session's folder, **Check status**
+  and **Update SDK** when one is available; and the last three operations of every session.
+  Once you are signed in, a **Tutorial** card shows the platform's tutorials and the step you
+  are on: the steps of its tutorial with that one open, where it is done, its repository,
+  **Open in Command Center** and the step's own actions. A step done here in Claude says
+  what to do and what completes it, and **Ask Claude** puts that request in Claude's input
+  for you to send. The other tutorials are folded under their done counts. Claude can read the whole checklist with `ms_onboarding`.
+- **Code.** The session folder, every repository of your account (marked **Local** when a
+  canonical checkout exists) and other local copies under the repositories folder. **Set
+  up** clones a repository into `<folder>/<organization>/projects/<name>-<uid>` with its
+  deploy key and an endpoint-only `.env`, optionally installing dependencies. A local
+  repository's detail offers status, dependencies, instructions and skills, folder,
+  terminal, containers and a confirmed delete, plus a **Deploys** card with the latest run
+  of the checked-out branch, its step timeline and logs, and the environment's deployment
+  history.
+- **Projects.** The environment's MainSequence projects with their repository branches.
+  **Set up project locally** prepares every member branch in its own checkout, opens the
+  workspace in Claude through its native folder link, and adds each checkout to the new
+  session with `/add-dir`, without a model turn.
+- **Agents.** The environment's agents with descriptions, skills and example questions.
+  **Talk** opens or resumes the agent's conversation, waits for it to be ready and fills
+  Claude's input with `/ms @<agent-handle> `. Write your message after the prefix and
+  submit it yourself; the reply appears in the transcript with the agent's name, and the
+  composer stays addressed to that agent until you press **End** or **Switch agent** in
+  the band above it. Task-capable agents take `/ms task @<handle> `. See
+  [Agents](docs/agents.md).
+- **Tools.** Connected project MCPs of the environment first; **Add MCP** searches its
+  releases. Every tool of a connected MCP is registered for Claude as `ms_<tool>_<hash>`
+  with the project's own schema, and Claude asks before each call. **Advanced** in an
+  MCP's detail calls a tool directly or re-registers the tools. The read-only
+  `ms_deployment_status` tool gives Claude the same deployment view as the Deploys card.
+- **Releases.** The deployment history of the environment's APIs, agents and static
+  sites, read-only and newest first: repository, release, branch, commit, date and time,
+  state, stages, duration and source, for the last day (or 7, 30 or 90 days). No workflow
+  runs, Jobs or image builds. A deployment opens its stages and logs. **Notify me** follows
+  one in progress in Claude's status line and tells you how it ended. While it is shown, one
+  small check every 30 s brings in a deployment that starts after the read. The read-only
+  `ms_releases` tool lets Claude read that history and wait for a deployment to finish.
+- **Activity.** Running and finished operations with progress, results, cancellation and
+  partial-effect warnings. The running count also appears in Claude's status line.
 
-### 0.4.11 — pane redesign
+The [user guide](docs/claude-desktop.md) describes every section, and
+[agent icons](docs/agent-icons.md) how the platform's icons are shown.
 
-The pane has a persistent header (account, environment, running operations,
-Settings) and five sections: **Home** (next steps, this session's repository status,
-recent activity), **Code** (one list of remote and local repositories with a detail
-view that is the operation target), **Projects**, **Agents** and **Tools** (connected
-MCPs first; Add MCP searches releases; the tool explorer sits under Advanced).
-Confirmations appear above the view instead of replacing it, unavailable actions are
-shown disabled with a reason, results and statuses use Claude's success, warning and
-error colours, and the running count also appears in Claude's status line. Talk fills
-Claude's input with `/ms @<agent-handle> ` so the command names the agent that receives
-the message; the explicit `/ms agent <uid> <message>` and `/ms task <uid> <message>`
-forms still work, a bare `/ms <message>` is refused with the prepared handles, and
-example questions in an agent's details fill the input when pressed. The composer band
-above the prompt gains **Switch agent**. No worker, backend, credential or
-configuration contract changes.
+## Troubleshooting
 
-### 0.4.12 — agent icons
+- **No pane.** Make sure it is a local Code session with the plugin enabled, then press
+  **MainSequence** in the footer or type `/ms`.
+- **Worker failures.** Open **Settings → Advanced → Runtime & diagnostics**.
+- **An operation failed.** Inspect **Activity** before retrying; a cancelled operation
+  can leave partial effects on disk and is never replayed automatically.
+- **After an update.** Fully close old Code sessions and start fresh ones; a running old
+  plugin process keeps its old hooks until it exits.
+- **Another backend's data is shown.** It is not: backend changes clear stale connection
+  and repository results.
+- Disabling or uninstalling the plugin does not revoke your MainSequence session or
+  remove any project; use **Sign out** for that.
 
-Agents with valid Command Center icons now show them even when another agent in the
-same batch has an empty icon record. See the [release notes](docs/releases/0.4.12.md).
+Signed terminals, changing the Code session's root folder and launching container
+sessions are host limitations: the pane shows them disabled with the reason.
 
-### 0.4.13 — tools after a reload
+## Development
 
-MainSequence MCP tools stay usable after `/reload-plugins`: the plugin finishes startup
-from the desktop surface, its first draw, or the first tool call, and that call waits for
-registration instead of being refused. See the [release notes](docs/releases/0.4.13.md).
+This repository owns the Claude UI, lifecycle hooks, worker transport, tests and
+releases. Shared behaviour comes from the exact `@dev-mainsequence/devtools` package
+pinned in `package.json` and the lockfile, bundled into the portable ZIP; no sibling
+checkout or runtime npm download is used. Host API functions stay in
+`claude/hooks/register.mjs` because Claude's effect analysis follows helpers only within
+the same module.
 
-### 0.4.14 — MCP content blocks
+```sh
+npm ci --ignore-scripts
+npm run release:check
+```
 
-MCP images and other non-text blocks are converted to the content blocks Claude
-accepts. See the [release notes](docs/releases/0.4.14.md).
+`release:check` type-checks, builds, runs the Node tests, verifies the documentation,
+packs the ZIP and verifies the distribution in an isolated directory. Set
+`MS_CLAUDE_DESKTOP_BINARY` for native loader validation and the simulator tests, and
+disposable `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` for native checks;
+`npm run verify:claude` runs them. Tests use synthetic MainSequence responses; live GUI
+acceptance is recorded in each release's pull request.
 
-### 0.4.15 — large agent icons
-
-Icons larger than Claude can embed, such as Back Office Helper's 512 px PNG, are shrunk to
-at most 128 px instead of being dropped. See the [release notes](docs/releases/0.4.15.md).
-
-### 0.4.16 — deployments
-
-A local repository's Code detail shows the latest workflow run or deployment of its
-checked-out branch, opens the run with a step timeline, step records and cursor-paged
-logs, and lists the environment's deployments; active runs refresh every 10 s while shown.
-The read-only `ms_deployment_status` tool gives the model the same view, with the failed
-step's log tail on request. See [Deployments](docs/claude-desktop.md#deployments) and the
-[release notes](docs/releases/0.4.16.md).
-
-### 0.4.17 — MCP refresh tolerates backend blips
-
-Disconnecting or connecting an MCP while the backend is briefly unreachable no longer
-relabels the remaining MCPs **Unnamed MCP** or drops their tools: the pane keeps the last
-resolved name and the previously registered tools, names the unread MCP in a warning, and
-the worker falls back to the release's own name. See the
-[release notes](docs/releases/0.4.17.md).
-
-### 0.4.18 — MCP names stored with the connection
-
-A connected MCP's names live with its saved connection: devtools 0.3.1 reads the
-release's name and its repository's name when the MCP is connected and stores them, so a
-listing labels the connection without asking the backend. A connection saved by an earlier
-version is completed by the first listing that can read its names. Only the Add MCP search
-still labels its rows live, from the repository branch each row names. See the
-[release notes](docs/releases/0.4.18.md).
+To release: set the new version in `package.json` and `package-lock.json`, run
+`npm run release:check`, merge, and push an annotated tag `v<version>` whose message is
+the release notes. The release workflow builds, repeats the checks, creates the GitHub
+release for that tag with the ZIP, its checksum and those notes, and commits the updated
+marketplace catalog. `npm run publish:claude` does the same from a clean, pushed checkout.
+Published assets are immutable; a wrong release needs a new version. Afterwards,
+`npm run verify:published` checks the catalog, the ZIP and the checksum anonymously and
+installs into a disposable configuration. See
+[distribution](docs/claude-desktop-distribution.md),
+[architecture](docs/adr/0004-claude-desktop-mod.md) and
+[agent interactions](docs/adr/0005-user-authored-agent-interactions.md).

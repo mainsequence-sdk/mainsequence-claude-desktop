@@ -2,5 +2,6 @@ node_modules/
 /dist/
 /claude/
 /artifacts/
+/programs/
 .env
 /.scratch/

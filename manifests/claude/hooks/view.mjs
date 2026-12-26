@@ -1,17 +1,68 @@
-import { TABS, clean, record, rows, resultText, mcpDisplayName, basename, setupKey, deployTarget, sameUid, repositoryForPath, localPathFor, organizationRoot, cloneDestination } from './model.mjs';
+import { TABS, clean, record, rows, resultText, mcpDisplayName, basename, setupKey, deployTarget, allOperations, signInWaiting,
+  sameUid, repositoryForPath, localPathFor, organizationRoot, cloneDestination } from './model.mjs';
 import { primitives, OPERATION_STATUS, OPERATION_KIND } from './primitives.mjs';
 import { renderAgents } from './agentView.mjs';
 import { renderProjects } from './projectView.mjs';
 import { renderDeployCard, renderDeployments, renderHomeDeployLine } from './deploymentView.mjs';
+import { renderReleases } from './releaseView.mjs';
+import { renderTutorial } from './onboardingView.mjs';
 import { EMBLEM } from './branding.mjs';
+import { PLUGIN_VERSION } from './release.mjs';
 
-const VIEW_NOUN = { Code: 'your repositories', Projects: 'its projects', Agents: 'its agents', Tools: 'its MCP tools' };
+const VIEW_NOUN = { Code: 'your repositories', Projects: 'its projects', Agents: 'its agents', Tools: 'its MCP tools', Releases: 'its releases' };
 
+/** Shown while another MainSequence tool is signed in but Claude has not signed in once itself. */
+const FIRST_SIGN_IN = 'Claude has not signed in to MainSequence yet. Sign in once from here; your other MainSequence tools stay signed in.';
 export function signedInState(state) {
   const auth = state.results['devtools.auth-status'];
   const session = record(auth?.data);
+  // A login the backend refused (an expired session) needs a new sign-in like a missing one.
   return { auth, session, signedIn: auth?.status === 'success' && session.authenticated === true,
-    signedOut: auth?.data?.authenticated === false || auth?.error?.code === 'NOT_AUTHENTICATED' };
+    signedOut: auth?.data?.authenticated === false || ['NOT_AUTHENTICATED', 'AUTH_REJECTED'].includes(auth?.error?.code) };
+}
+
+/** The sign-in page's host, with the local-network address it resolved to: `dev-backend.test (192.168.50.7)`. */
+export function signInPlace(browser) {
+  let host = 'The sign-in page';
+  try { host = new URL(browser.url).hostname; } catch { /* the generic name stays */ }
+  return browser.address && browser.address !== host.replace(/^\[|\]$/g, '') ? `${host} (${browser.address})` : host;
+}
+/** The worker read macOS's Local Network rule for the browser that opens the page, and it is off. */
+export const signInBlocked = browser => !!browser?.localNetwork && browser.access === 'denied';
+/** Why a sign-in page may not load. macOS keeps an app from the local network until it is allowed
+ * under Local Network, and a browser denied there fails with ERR_ADDRESS_UNREACHABLE. When the
+ * worker could read the browser's rule, the pane says what it found instead of what may be. */
+export function signInHelp(browser) {
+  if (!browser.localNetwork || browser.access === 'allowed') return 'Page didn\'t open? Copy the link and paste it into your browser.';
+  const place = signInPlace(browser), name = browser.browserName || 'Your browser';
+  // Chrome runs from a new copy of itself at each launch and macOS keeps a rule per copy, so the list repeats its name.
+  const rows = browser.browserRules > 1 ? ` (it is listed ${browser.browserRules} times, once for each copy of itself it ran from: turn on every one)` : '';
+  if (browser.access === 'denied') return `${name} has Local Network turned off in macOS, so it can't open the sign-in page on ${place}. Turn on ${name} in System Settings → Privacy & Security → Local Network${rows}, quit ${name} (⌘Q) and reopen it, then sign in again.`;
+  return `Page won't load (ERR_ADDRESS_UNREACHABLE)? ${place} is on your local network, and macOS blocks a browser from it until you allow it in System Settings → Privacy & Security → Local Network. Paste the link into a browser that is allowed, or allow yours, quit and reopen it, and sign in again.`;
+}
+/** The band's and the card's first line. */
+export const signInTitle = browser => signInBlocked(browser) ? `${browser.browserName || 'Your browser'} can't reach ${signInPlace(browser)}: Local Network is off`
+  : 'Waiting for you to sign in in your browser';
+
+/** The login's warning above every session's composer: it ends within a day, or it has ended. */
+export function renderLoginBand(ui, state, actions) {
+  const notice = state.loginNotice, { signedIn, signedOut } = signedInState(state);
+  if (!notice || state.loginBandHidden === notice.key || !(notice.kind === 'soon' && signedIn || notice.kind === 'ended' && signedOut)) return null;
+  const opening = state.operations.some(op => op.status === 'running' && op.label === 'devtools · login');
+  const waiting = signInWaiting(state);
+  const row = ui.Box({ ...(waiting ? {} : { key: 'mainsequence-login-band' }), flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, children: [
+    ui.Box({ flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, minWidth: 0, alignItems: 'center', gap: 1, children: [
+      ui.Svg({ source: EMBLEM, alt: 'MainSequence emblem', width: 18, height: 18 }),
+      ui.Text({ color: waiting && signInBlocked(waiting.browser) ? 'error' : 'warning', wrap: 'wrap', children: [clean(waiting ? signInTitle(waiting.browser) : `MainSequence session ${notice.kind === 'soon' ? 'ends' : 'ended'} ${notice.when}`)] })] }),
+    ui.Box({ flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: waiting ? [
+      ui.Button({ key: 'login-band-copy', label: 'Copy sign-in link', variant: 'primary', onPress: actions.copySignInLink }),
+      ui.Button({ key: 'login-band-cancel', label: 'Cancel', plain: true, dimColor: true, onPress: () => actions.cancel(waiting.id) })] : [
+      ui.Button({ key: 'login-band-sign-in', label: opening ? 'Opening sign-in…' : 'Sign in again', variant: 'primary', disabled: opening, onPress: () => actions.dev('login') }),
+      ui.Button({ key: 'login-band-hide', label: 'Not now', plain: true, dimColor: true, onPress: actions.hideLoginBand })] })] });
+  if (!waiting) return row;
+  return ui.Box({ key: 'mainsequence-login-band', flexDirection: 'column', gap: 0, children: [row,
+    ui.Text({ ...(signInBlocked(waiting.browser) ? { color: 'error' } : { dimColor: true }), size: 'caption', wrap: 'wrap', children: [clean(signInHelp(waiting.browser))] }),
+    waiting.browser.shown && ui.Code({ source: clean(waiting.browser.url), language: 'text', wrap: 'wrap' })].filter(Boolean) });
 }
 
 /** Drawn when the host refused a tree or startup failed: nothing is replayed. */
@@ -32,20 +83,27 @@ export function renderPane(ui, state, actions, options = {}) {
   const project = (action, extra) => () => actions.project(action, extra);
   const mut = (label, callback, detail = label) => () => actions.confirm(label, detail, callback);
   const f = state.fields;
+  // Controls wait for this session's own operations; counts and progress cover every session's.
   const busy = (scope, action) => state.operations.some(op => op.status === 'running' && op.label === `${scope} · ${action}`);
-  const running = state.operations.filter(op => op.status === 'running').length;
-  const runningSetups = state.operations.filter(op => op.setupTarget && op.status === 'running');
+  const operations = allOperations(state);
+  const running = operations.filter(op => op.status === 'running').length;
+  const runningSetups = operations.filter(op => op.setupTarget && op.status === 'running');
   // The clone shown on an open repository page is that repository's, not whichever the fields last named.
   const pageSetup = state.tab === 'Code' && state.codeDetail && !state.codeDetail.root ? setupKey({ ...f, repositoryUid: state.codeDetail.repositoryUid }) : null;
   const { auth, session, signedIn, signedOut } = signedInState(state);
   const environments = rows(state.results['devtools.mcp-environments']?.data);
   const environment = environments.find(r => r.uid === f.mcpEnvironment);
+  // Why the last environment load failed, shown rather than leaving an empty selector.
+  const environmentsFailed = state.results['devtools.mcp-environments']?.status === 'failure' ? state.results['devtools.mcp-environments'] : null;
+  // When the saved login ends: warned a day before, and named once it has ended.
+  const notice = state.loginNotice, ending = signedIn && notice?.kind === 'soon', ended = signedOut && notice?.kind === 'ended';
 
   // Header: account, environment, running operations and settings on every view.
+  const signIn = (key, label = 'Sign in') => button(key, busy('devtools', 'login') ? 'Opening sign-in…' : label, dev('login'), { primary: true, available: !busy('devtools', 'login') });
   const account = state.initializing ? muted('Checking…')
     : signedIn ? status('success', session.username || 'Signed in')
-    : auth?.status === 'failure' ? status('error', 'Connection needs attention')
-    : button('login', busy('devtools', 'login') ? 'Opening sign-in…' : 'Sign in', dev('login'), { primary: true, available: !busy('devtools', 'login') });
+    : auth?.status === 'failure' && !signedOut ? status('error', 'Connection needs attention')
+    : signIn('login');
   const environmentControl = state.environmentsLoading ? muted('Loading environments…')
     : environments.length ? select('mcp-environment', '', environments.map(r => ({ value: r.uid, label: clean(r.name) })), f.mcpEnvironment, actions.selectEnvironment, 'Choose environment')
     : signedIn || signedOut === false ? button('mcp-environments', 'Choose environment', actions.refreshEnvironments, { plain: true, dim: true }) : null;
@@ -53,27 +111,57 @@ export function renderPane(ui, state, actions, options = {}) {
     button('tab-Activity', running ? `${running} running` : 'Activity', () => actions.tab('Activity'), { plain: true, dim: !running && state.tab !== 'Activity' }),
     button('tab-Settings', 'Settings', () => actions.tab('Settings'), { plain: true, dim: state.tab !== 'Settings' }),
   ], { flexWrap: 'wrap', justifyContent: 'flex-end' });
-  const brand = inline([Svg({ source: EMBLEM, alt: 'MainSequence emblem', width: 24, height: 24 }), heading('MainSequence')]);
+  // The running version, always, and where it stands against the published catalog.
+  const plugin = record(state.plugin), version = PLUGIN_VERSION || plugin.running;
+  const release = state.pluginUpdating ? badge(`Updating to ${plugin.latest}…`, 'warning')
+    : plugin.status === 'update_available' ? button('plugin-update', `Update to ${plugin.latest}`, actions.updatePlugin, { primary: true })
+    : plugin.status === 'restart_required' ? badge(`${plugin.installed} installed · start a new Code session`, 'warning')
+    : plugin.status === 'current' ? badge('● Up to date', 'success')
+    : state.pluginCheck ? badge('Checking for updates…')
+    : state.ready && state.booted ? button('plugin-check', 'Check for updates', actions.checkPlugin, { plain: true, dim: true }) : null;
+  const brand = inline([Svg({ source: EMBLEM, alt: 'MainSequence emblem', width: 24, height: 24 }), heading('MainSequence'),
+    version && version !== 'unknown' && badge(`v${version}`), release], { flexWrap: 'wrap' });
+  const pluginHelp = state.pluginHelp && card('Update MainSequence', [status('warning', state.pluginHelp),
+    text('1. Open Customize → Plugins and refresh the mainsequence-desktop marketplace.', { wrap: 'wrap' }),
+    text('2. Update MainSequence.'), text('3. Start a new Code session.'),
+    buttons([button('plugin-help-dismiss', 'Dismiss', actions.closePluginHelp, { plain: true })])]);
   const navigation = Box({ key: 'section-navigation', flexDirection: 'row', flexWrap: 'wrap', gap: 1, children: TABS.map(tab =>
     button(`tab-${tab}`, tab, () => actions.tab(tab), tab === state.tab ? { primary: true } : { plain: true, dim: true })) });
   const blocker = (() => {
     if (!state.ready) return null;
-    if (auth?.status === 'failure') return status('error', auth.summary);
+    if (auth?.status === 'failure') return inline([status('error', auth.summary), signedOut && signIn('blocker-login')], { flexWrap: 'wrap' });
+    if (ended && VIEW_NOUN[state.tab]) return inline([status('warning', `Your MainSequence session ended ${notice.when}. Sign in again to see ${VIEW_NOUN[state.tab]}.`), signIn('blocker-login', 'Sign in again')], { flexWrap: 'wrap' });
     if (signedOut && VIEW_NOUN[state.tab]) return status('warning', `Sign in to MainSequence to see ${VIEW_NOUN[state.tab]}.`);
-    if (['Projects', 'Agents', 'Tools'].includes(state.tab) && !f.mcpEnvironment && !state.environmentsLoading) {
-      return inline([status('warning', `Choose an organization environment to see ${VIEW_NOUN[state.tab]}.`),
-        !environments.length && !signedOut && button('blocker-environments', 'Load environments', actions.refreshEnvironments, { plain: true })]);
+    if (['Projects', 'Agents', 'Tools', 'Releases'].includes(state.tab) && !f.mcpEnvironment && !state.environmentsLoading) {
+      return inline([status(environmentsFailed ? 'error' : 'warning', environmentsFailed ? environmentsFailed.summary : `Choose an organization environment to see ${VIEW_NOUN[state.tab]}.`),
+        !environments.length && !signedOut && button('blocker-environments', environmentsFailed ? 'Try again' : 'Load environments', actions.refreshEnvironments, { plain: true })], { flexWrap: 'wrap' });
     }
     if (state.tab === 'Code' && !f.baseDir) return inline([status('warning', 'Choose a repositories folder to find and clone repositories.'), button('blocker-folder', 'Choose folder', project('pick-folder', { destination: 'baseDir' }), { plain: true })]);
     return null;
   })();
+  // A sign-in waiting for the browser, on every view: the same link to copy, and why a page may not load.
+  const waiting = signInWaiting(state);
+  const blocked = waiting && signInBlocked(waiting.browser);
+  const signInCard = waiting && Box({ key: 'sign-in-waiting', flexDirection: 'column', gap: 1, paddingX: 1, paddingY: 1, borderStyle: 'round', borderColor: blocked ? 'error' : 'warning', children: [
+    blocked ? status('error', signInTitle(waiting.browser), { weight: 'semibold' }) : title(signInTitle(waiting.browser)),
+    blocked ? text(signInHelp(waiting.browser), { wrap: 'wrap' }) : caption(signInHelp(waiting.browser)),
+    waiting.browser.shown && Code({ source: clean(waiting.browser.url), language: 'text', wrap: 'wrap' }),
+    buttons([button('sign-in-copy', 'Copy sign-in link', actions.copySignInLink, { primary: true }),
+      button('sign-in-cancel', 'Cancel sign-in', () => actions.cancel(waiting.id), { plain: true })]),
+  ].filter(Boolean) });
   const header = column([
     options.placement === 'dock' ? inline([brand, Box({ flexGrow: 1 }), chips], { justifyContent: 'space-between', flexWrap: 'wrap' }) : column([brand, chips]),
-    navigation, blocker,
+    pluginHelp, navigation, signInCard,
+    ending && inline([status('warning', `Your MainSequence session ends ${notice.when}. Sign in again to keep working.`), signIn('renew-login', 'Sign in again')], { flexWrap: 'wrap' }),
+    blocker,
     state.tab !== 'Activity' && runningSetups.some(op => op.setupTarget !== pageSetup)
       ? column(runningSetups.filter(op => op.setupTarget !== pageSetup).map(op =>
       inline([status('warning', `Cloning ${op.context}: ${op.progress}`), button(`show-setup-activity-${op.id}`, 'View progress', () => actions.tab('Activity'), { plain: true, dim: true })], { flexWrap: 'wrap' })), { gap: 0 }) : null,
-    state.workspaceAttachment && inline([status(state.workspaceAttachment.error ? 'error' : state.workspaceAttachment.running ? 'warning' : 'success', state.workspaceAttachment.message),
+    // Node.js is got ready once, before the first worker runs: shown only while it downloads, or when it could not.
+    state.runtimeNotice && status('warning', state.runtimeNotice),
+    state.runtimeProblem && inline([status('error', state.runtimeProblem), button('runtime-retry', 'Try again', actions.retryRuntime, { plain: true })], { flexWrap: 'wrap' }),
+    // Attaching the project's repositories is shown on every view only while it runs or when it failed; Home keeps the result.
+    (state.workspaceAttachment?.running || state.workspaceAttachment?.error) && inline([status(state.workspaceAttachment.error ? 'error' : 'warning', state.workspaceAttachment.message),
       state.workspaceAttachment.error && button('workspace-attach-retry', 'Retry adding repositories', actions.attachWorkspace, { plain: true })], { flexWrap: 'wrap' }),
     state.problem && status('error', state.problem),
   ]);
@@ -86,7 +174,7 @@ export function renderPane(ui, state, actions, options = {}) {
     state.confirmation.detail.split('\n').length > 3 ? Code({ source: clean(state.confirmation.detail), language: 'text', wrap: 'wrap' }) : text(state.confirmation.detail, { wrap: 'wrap' }),
     buttons([button('confirm-action', 'Confirm', actions.accept, { primary: true }), button('dismiss-confirmation', 'Cancel', actions.dismiss)]),
   ] });
-  const gated = blocker && (signedOut || (['Projects', 'Agents', 'Tools'].includes(state.tab) && !f.mcpEnvironment));
+  const gated = blocker && (signedOut || (['Projects', 'Agents', 'Tools', 'Releases'].includes(state.tab) && !f.mcpEnvironment));
   let body = null;
 
   if (state.tab === 'Home') {
@@ -94,21 +182,24 @@ export function renderPane(ui, state, actions, options = {}) {
     const sdk = record(state.results['devtools.sdk-status']?.data);
     const forSession = !f.root || f.root === state.cwd;
     const sdkLine = sdk.updateAvailable === true ? ['warning', `${sdk.installed || 'SDK'} → ${sdk.latest || 'newer'} available`] : sdk.installed ? ['success', `${sdk.installed} up to date`] : null;
-    const recent = state.operations.slice(-3).reverse();
+    const recent = operations.slice(-3).reverse();
     const steps = [
-      !signedIn && !state.initializing && { key: 'login', label: 'Sign in with your browser', detail: 'Browse projects, agents and tools with your MainSequence account.' },
-      signedIn && !f.mcpEnvironment && { key: 'environment', label: 'Choose an organization environment', detail: 'Projects, agents and tools are scoped to one environment.' },
+      !signedIn && !state.initializing && { key: 'login', label: ended ? 'Sign in again' : 'Sign in with your browser',
+        detail: ended ? `Your MainSequence session ended ${notice.when}.` : session.clientSignInRequired === true ? FIRST_SIGN_IN : signedOut && auth?.status === 'failure' ? auth.summary : 'Browse projects, agents and tools with your MainSequence account.' },
+      signedIn && !f.mcpEnvironment && { key: 'environment', label: 'Choose an organization environment', detail: environmentsFailed ? environmentsFailed.summary : 'Projects, agents and tools are scoped to one environment.' },
       !f.baseDir && { key: 'folder', label: 'Choose a repositories folder', detail: 'Repositories and project workspaces are created there.' },
     ].filter(Boolean);
     body = column([
       steps.length ? card('Next steps', steps.map(step => row(`step-row-${step.key}`, [title(step.label), caption(step.detail)], [
         step.key === 'login' && button('step-login', 'Sign in', dev('login'), { primary: true, available: !busy('devtools', 'login') }),
-        step.key === 'environment' && (environments.length ? null : button('step-environments', 'Load environments', actions.refreshEnvironments, { primary: true })),
+        step.key === 'environment' && (environments.length ? null : button('step-environments', environmentsFailed ? 'Try again' : 'Load environments', actions.refreshEnvironments, { primary: true })),
         step.key === 'folder' && button('step-folder', 'Choose folder', project('pick-folder', { destination: 'baseDir' }), { primary: true }),
       ]))) : null,
+      signedIn && renderTutorial(p, state, actions, String(session.username || '')),
       card('This session', [
         row('home-session', [title(basename(state.cwd) || 'Current folder'), caption(state.cwd)], [
           button('home-open-code', 'Open in Code', () => actions.openCode({ root: state.cwd }), { plain: true })]),
+        state.workspaceAttachment && !state.workspaceAttachment.running && !state.workspaceAttachment.error && caption(state.workspaceAttachment.message),
         forSession && context.branch && line('Branch', context.branch),
         forSession && sdkLine && line('SDK', sdkLine[1], sdkLine[0]),
         forSession && renderHomeDeployLine(p, state, actions, deployTarget(state, { root: state.cwd })),
@@ -131,15 +222,18 @@ export function renderPane(ui, state, actions, options = {}) {
   if (state.tab === 'Projects') body = gated ? null : renderProjects(ui, state, actions);
   if (state.tab === 'Agents') body = gated ? null : renderAgents(ui, state, actions);
   if (state.tab === 'Tools') body = gated ? null : renderTools(p, state, actions, { dev, mut, busy, environment });
+  if (state.tab === 'Releases') body = gated || !f.mcpEnvironment ? null : renderReleases(p, state, actions, { environment, target: deployTarget(state, { root: state.cwd }) });
 
   if (state.tab === 'Activity') body = column([
-    inline([heading('Activity'), state.operations.length ? caption(['running', 'success', 'failure', 'cancelled'].map(kind => {
-      const count = state.operations.filter(op => op.status === kind).length; return count ? `${count} ${OPERATION_STATUS[kind].toLowerCase()}` : '';
+    inline([heading('Activity'), operations.length ? caption(['running', 'success', 'failure', 'cancelled', 'stale'].map(kind => {
+      const count = operations.filter(op => op.status === kind).length; return count ? `${count} ${OPERATION_STATUS[kind].toLowerCase()}` : '';
     }).filter(Boolean).join(' · ')) : null], { justifyContent: 'space-between' }),
-    ...(state.operations.length ? state.operations.slice().reverse().map(op => column([
+    ...(operations.length ? operations.slice().reverse().map(op => column([
       row(`activity-row-${op.id}`, [inline([status(OPERATION_KIND[op.status], OPERATION_STATUS[op.status] || op.status), title(op.title || op.label)]),
-        op.context && caption(op.context), text(op.progress, { wrap: 'wrap', ...(op.status === 'failure' ? { color: 'error' } : {}) })], [
-        op.status === 'running' && button(`cancel-${op.id}`, op.cancelled ? 'Cancelling…' : 'Cancel operation', () => actions.cancel(op.id), { plain: true, available: !op.cancelled }),
+        (op.context || op.remote) && caption([op.context, op.remote && `Session ${op.session || 'elsewhere'}`].filter(Boolean).join(' · ')),
+        text(op.progress, { wrap: 'wrap', ...(op.status === 'failure' ? { color: 'error' } : {}) })], [
+        // Only the session that runs an operation can stop it.
+        op.status === 'running' && !op.remote && button(`cancel-${op.id}`, op.cancelled ? 'Cancelling…' : 'Cancel operation', () => actions.cancel(op.id), { plain: true, available: !op.cancelled }),
         op.result && toggle(`activity-${op.id}`, 'Details')]),
       op.result?.effects?.message && status('warning', op.result.effects.message),
       state.expanded[`activity-${op.id}`] && Code({ source: resultText(op.result), language: 'json', wrap: 'wrap' }),
@@ -149,28 +243,31 @@ export function renderPane(ui, state, actions, options = {}) {
 
   if (state.tab === 'Settings') {
     const diagnostics = record(state.results['projects.runtime-diagnostics']?.data);
-    const unsaved = ['backend', 'baseDir', 'organization', 'nodePath', 'commandCenterUrl'].some(key => state.editedSettings.has(key) && (state.savedSettings[key] || '') !== f[key]);
     body = column([
       card('MainSequence account', [
-        state.initializing ? muted('Checking your saved connection…') : signedIn ? status('success', `Signed in as ${session.username || 'MainSequence account'}`) : auth?.status === 'failure' ? status('error', auth.summary) : muted('Sign in with your browser to use projects, agents and tools.'),
-        signedIn && caption(session.checked ? 'Connection verified' : 'Using your saved MainSequence session'),
+        state.initializing ? muted('Checking your saved connection…') : signedIn ? status('success', `Signed in as ${session.username || 'MainSequence account'}`) : auth?.status === 'failure' ? status('error', auth.summary)
+          : ended ? status('warning', `Your session ended ${notice.when}. Sign in again to use projects, agents and tools.`)
+          : muted(session.clientSignInRequired === true ? FIRST_SIGN_IN : 'Sign in with your browser to use projects, agents and tools.'),
+        signedIn && caption([session.checked ? 'Connection verified' : 'Using your saved MainSequence session', notice && notice.kind !== 'ended' && `ends ${notice.when}`].filter(Boolean).join(' · ')),
         buttons([!signedIn && button('settings-login', busy('devtools', 'login') ? 'Opening sign-in…' : 'Sign in with browser', dev('login'), { primary: true, available: !busy('devtools', 'login') }),
           button('auth-status', 'Check connection', dev('auth-status', { check: true })),
           signedIn && toggle('connection-actions', 'Manage account')]),
         state.expanded['connection-actions'] && buttons([button('refresh-token', 'Renew session', dev('refresh-token')), button('logout', 'Sign out', mut('Sign out of MainSequence', dev('logout'), 'Remove the saved MainSequence login for this backend.'), { dim: true })]),
         ...['login', 'refresh-token', 'logout'].map(action => state.results[`devtools.${action}`]).filter(value => value?.status === 'failure').map(value => status('error', value.summary)),
       ]),
-      card('Workspace', [
-        input('baseDir', 'Code repositories folder'),
-        buttons([button('pick-base', 'Choose folder', project('pick-folder', { destination: 'baseDir' }), { plain: true })]),
-        input('backend', 'Backend URL'),
-        input('commandCenterUrl', 'Command Center URL (optional)'),
-        caption('Edits apply now. Save keeps them for future sessions.'),
-        state.preferencesLoading && muted('Loading workspace settings…'),
-        state.results['projects.workspace-preferences']?.status === 'failure' && status('warning', 'Saved workspace preferences could not be read. Check the displayed values before continuing.'),
-        inline([button('save-settings', 'Save settings', actions.saveSettings, { primary: true }), unsaved && caption('Unsaved changes')]),
-      ]),
       card('Advanced', [
+        // The folder and backend have working defaults, so they stay folded; a problem with them does not.
+        toggle('workspace', 'Workspace'),
+        state.results['projects.workspace-folder']?.status === 'failure' && status('warning', `The repositories folder could not be saved for Codex and the mainsequence CLI: ${state.results['projects.workspace-folder'].summary}`),
+        state.results['projects.workspace-preferences']?.status === 'failure' && status('warning', 'Saved workspace preferences could not be read. Check the values under Workspace before continuing.'),
+        state.expanded.workspace && column([
+          input('baseDir', 'Code repositories folder'),
+          buttons([button('pick-base', 'Choose folder', project('pick-folder', { destination: 'baseDir' }), { plain: true })]),
+          input('backend', 'Backend URL'),
+          input('commandCenterUrl', 'Command Center URL (optional)'),
+          caption('Changes apply to every MainSequence session. The repositories folder is shared with Codex and the mainsequence CLI.'),
+          state.preferencesLoading && muted('Loading workspace settings…'),
+        ]),
         toggle('runtime', 'Runtime & diagnostics'),
         state.expanded.runtime && column([
           line('Claude Code', state.version || 'Unknown'),
@@ -179,7 +276,10 @@ export function renderPane(ui, state, actions, options = {}) {
           button('diagnostics', 'Run diagnostics', project('runtime-diagnostics')),
           state.results['projects.runtime-diagnostics']?.status === 'failure' && status('error', state.results['projects.runtime-diagnostics'].summary),
           toggle('runtime-paths', 'Executable overrides'),
-          state.expanded['runtime-paths'] && column([input('nodePath', 'Node.js executable', 'node'), button('save-runtime-settings', 'Save overrides', actions.saveSettings)]),
+          line('Runs on', f.nodePath.trim() && f.nodePath.trim() !== 'node' ? `Node.js ${f.nodePath.trim()}`
+            : state.runtimeChoice ? `${state.runtimeChoice.kind === 'program' ? 'MainSequence program' : 'Node.js'} ${state.runtimeChoice.path}` : 'Not ready yet'),
+          state.expanded['runtime-paths'] && column([input('nodePath', 'Node.js executable', 'Automatic'),
+            caption('Leave it empty: MainSequence runs on a Node.js 22 or newer on this machine, or downloads its own program once per version.')]),
           state.results['projects.runtime-diagnostics'] && toggle('runtime-details', 'Details'),
           state.expanded['runtime-details'] && Code({ source: resultText(state.results['projects.runtime-diagnostics']), language: 'json', wrap: 'wrap' }),
         ]),
@@ -209,7 +309,7 @@ function renderCode(p, state, actions, { dev, project, mut, busy, gated, environ
       // No known copy: open an existing checkout, or clone a branch into the repositories folder.
       const branches = rows(selected?.branches).map(r => ({ value: r.repository_branch, label: r.repository_branch }));
       const name = selected?.code_repository_name || selected?.name || detail.repositoryUid;
-      const setup = state.operations.findLast(op => op.setupTarget === setupKey({ ...f, repositoryUid: detail.repositoryUid }));
+      const setup = allOperations(state).findLast(op => op.setupTarget === setupKey({ ...f, repositoryUid: detail.repositoryUid }));
       const settingUp = setup?.status === 'running';
       const searched = organizationRoot(state) || f.baseDir;
       return column([back, heading(name), caption(selected ? typeLabel(selected) : 'Repository'),
@@ -229,7 +329,7 @@ function renderCode(p, state, actions, { dev, project, mut, busy, gated, environ
             status(settingUp ? 'warning' : setup.status === 'success' ? 'success' : setup.status === 'cancelled' ? 'info' : 'error',
               settingUp ? 'Cloning into the repositories folder…' : setup.status === 'success' ? 'Clone completed' : setup.status === 'cancelled' ? 'Clone cancelled' : 'Clone failed'),
             caption(setup.context), text(setup.progress, { wrap: 'wrap' }),
-            settingUp && button('cancel-setup', setup.cancelled ? 'Cancelling…' : 'Cancel clone', () => actions.cancel(setup.id), { plain: true, available: !setup.cancelled }),
+            settingUp && !setup.remote && button('cancel-setup', setup.cancelled ? 'Cancelling…' : 'Cancel clone', () => actions.cancel(setup.id), { plain: true, available: !setup.cancelled }),
             setup.result?.effects && status('warning', setup.result.effects.message),
             setup.status === 'failure' && caption('Review the error and any partial changes before cloning again.'),
             setup.result?.data?.root && button('setup-open', 'Open local repository', () => actions.openCode({ root: setup.result.data.root, repositoryUid: detail.repositoryUid }), { primary: true }),

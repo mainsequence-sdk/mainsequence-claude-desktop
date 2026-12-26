@@ -22,10 +22,21 @@ const lock = require('../package-lock.json').packages['node_modules/@dev-mainseq
 if (lock.version !== pkg.dependencies['@dev-mainsequence/devtools'] || !lock.integrity ||
   lock.resolved !== `https://registry.npmjs.org/@dev-mainsequence/devtools/-/devtools-${lock.version}.tgz`) throw new Error('Release must pin a registry devtools package with integrity.');
 const tag = `v${pkg.version}`, filename = `mainsequence-claude-desktop-${pkg.version}.zip`;
+// Every platform's program, pinned in the plugin's runtime/program.txt, is downloaded from this release.
+const { PLATFORMS, archivesFor } = require('@dev-mainsequence/devtools/program/build.cjs');
+const programs = PLATFORMS.flatMap(platform => archivesFor(platform).map(ext => `mainsequence-claude-v${pkg.version}-${platform}.${ext}`));
+for (const name of programs) if (!fs.existsSync(path.join(root, 'programs', name))) throw new Error(`A release publishes every platform's program; ${name} is missing.`);
+// The plugin being published pins exactly these files.
+const pinned = fs.readFileSync(path.join(root, 'claude', 'runtime', 'program.txt'), 'utf8');
+for (const name of programs) {
+  const [, platformArchive] = /-v[^-]+-(.+)$/.exec(name), digest = require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(root, 'programs', name))).digest('hex');
+  if (!pinned.split('\n').includes(`sha256 ${platformArchive} ${digest}`)) throw new Error(`runtime/program.txt does not pin ${name} as built.`);
+}
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'mainsequence-claude-release-'));
 try {
   const snapshot = path.join(temporary, 'artifacts'); fs.mkdirSync(snapshot);
   for (const name of [filename, filename + '.sha256']) fs.copyFileSync(path.join(root, 'artifacts', name), path.join(snapshot, name));
+  for (const name of programs) fs.copyFileSync(path.join(root, 'programs', name), path.join(snapshot, name));
   fs.cpSync(path.join(root, 'artifacts/claude-distribution'), path.join(snapshot, 'claude-distribution'), { recursive: true });
   run(process.execPath, [path.join(__dirname, 'verify-claude-distribution.cjs')], root, false, { ...process.env, MS_CLAUDE_ARTIFACTS_DIR: snapshot });
   const catalogFile = '.claude-plugin/marketplace.json';
@@ -43,15 +54,17 @@ try {
   else if (!/release not found/i.test(lookup.stderr || '')) throw new Error('Could not inspect the release.');
   if (!release) {
     const notes = path.join(temporary, 'notes.md');
-    const versionNotes = path.join(root, 'docs/releases', `${pkg.version}.md`);
-    const description = fs.existsSync(versionNotes) ? fs.readFileSync(versionNotes, 'utf8').trim()
-      : `MainSequence for Claude Desktop Code ${pkg.version} preview. Bundles @dev-mainsequence/devtools@${lock.version}.`;
+    // An annotated tag's message is the release notes; a lightweight tag gets a generic line.
+    const tagRef = spawnSync('git', ['for-each-ref', `refs/tags/${tag}`, '--format=%(objecttype)%0a%(contents)'], { cwd: root, encoding: 'utf8' }).stdout || '';
+    const [tagType, ...tagLines] = tagRef.split('\n');
+    const tagMessage = tagType === 'tag' ? tagLines.join('\n').trim() : '';
+    const description = tagMessage || `MainSequence for Claude Desktop Code ${pkg.version}. Bundles @dev-mainsequence/devtools@${lock.version}.`;
     fs.writeFileSync(notes, `${description}\n\nSource revision: ${revision}. Archive SHA-256: ${catalog.plugins[0].source.sha256}.\n`);
-    run('gh', ['release', 'create', tag, '--repo', repository, '--target', revision, '--draft', '--prerelease', '--title', `MainSequence Desktop ${pkg.version} preview`, '--notes-file', notes]);
+    run('gh', ['release', 'create', tag, '--repo', repository, '--target', revision, '--draft', '--title', `MainSequence Desktop ${pkg.version}`, '--notes-file', notes]);
     release = JSON.parse(run('gh', ['release', 'view', tag, '--repo', repository, '--json', 'isDraft,assets,tagName'], root, true));
   }
   const download = path.join(temporary, 'download'); fs.mkdirSync(download);
-  for (const name of [filename, filename + '.sha256']) {
+  for (const name of [filename, filename + '.sha256', ...programs]) {
     if (!release.assets.some(asset => asset.name === name)) {
       if (!release.isDraft) throw new Error('Published release missing asset; use a new version.');
       run('gh', ['release', 'upload', tag, '--repo', repository, path.join(snapshot, name)]);
@@ -59,7 +72,7 @@ try {
     run('gh', ['release', 'download', tag, '--repo', repository, '--pattern', name, '--dir', download]);
     if (!fs.readFileSync(path.join(download, name)).equals(fs.readFileSync(path.join(snapshot, name)))) throw new Error('Release bytes differ; published assets are immutable.');
   }
-  if (release.isDraft) run('gh', ['release', 'edit', tag, '--repo', repository, '--draft=false', '--prerelease']);
+  if (release.isDraft) run('gh', ['release', 'edit', tag, '--repo', repository, '--draft=false']);
   fs.copyFileSync(path.join(snapshot, 'claude-distribution', catalogFile), path.join(checkout, catalogFile));
   fs.writeFileSync(path.join(checkout, 'mainsequence-distribution.json'), JSON.stringify({ host: 'claude-desktop-code', version: pkg.version,
     devtools: lock.version, archiveSha256: catalog.plugins[0].source.sha256, sourceRevision: revision }, null, 2) + '\n');

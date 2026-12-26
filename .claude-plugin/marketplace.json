@@ -4,18 +4,18 @@
     "name": "MainSequence",
     "url": "https://mainsequence.io"
   },
-  "description": "MainSequence plugins for Claude Desktop Code. Preview channel.",
+  "description": "MainSequence plugins for Claude Desktop Code.",
   "plugins": [
     {
       "name": "mainsequence",
-      "version": "0.4.18",
+      "version": "0.4.53",
       "description": "MainSequence login, repositories, projects, MCP, agents and activity inside Claude Desktop Code.",
       "homepage": "https://github.com/mainsequence-sdk/mainsequence-claude-desktop",
       "license": "MIT",
       "source": {
         "source": "archive",
-        "url": "https://github.com/mainsequence-sdk/mainsequence-claude-desktop/releases/download/v0.4.18/mainsequence-claude-desktop-0.4.18.zip",
-        "sha256": "6458f9784f0847f2195db11e405392f1f8d84ae8024d7e0c19a6749319da9d8d"
+        "url": "https://github.com/mainsequence-sdk/mainsequence-claude-desktop/releases/download/v0.4.53/mainsequence-claude-desktop-0.4.53.zip",
+        "sha256": "e298247c6e42d587785933ca71764d1b1bf84ffb3133ac73e8285e0e515c6ff5"
       }
     }
   ]

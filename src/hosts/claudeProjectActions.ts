@@ -1,21 +1,24 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { ActionResult, HostServices, ToolingError, createProjectOperations,
-  PROJECT_OPERATION_ACTIONS, ProjectOperationRequest, RepositoryClient, createSessionService, requireBackend, safeSlug, readWorkspacePreferences, readOrganizationProjectWorkspace } from '@dev-mainsequence/devtools';
+  PROJECT_OPERATION_ACTIONS, ProjectOperationRequest, RepositoryClient, createSessionService, requireBackend, safeSlug, readWorkspacePreferences, writeWorkspacePreferences, readOrganizationProjectWorkspace } from '@dev-mainsequence/devtools';
 import { claudeFailure } from './claudeProtocol';
 
 export type ClaudeProjectRequest = ProjectOperationRequest
   | { action: 'runtime-diagnostics' }
   | { action: 'workspace-preferences' }
+  | { action: 'workspace-folder'; baseDir: string }
   | { action: 'workspace-profile'; backend: string }
   | { action: 'pick-folder'; initialPath?: string; purpose?: 'repository' | 'repositories' }
   | { action: 'open-container'; root: string }
   | { action: 'open-project-workspace' | 'read-project-workspace'; root: string; backend: string; environmentUid: string; projectUid: string };
 export const CLAUDE_PROJECT_ACTIONS = new Set([
-  ...PROJECT_OPERATION_ACTIONS, 'runtime-diagnostics', 'workspace-preferences', 'workspace-profile', 'pick-folder', 'open-container', 'open-project-workspace', 'read-project-workspace',
+  ...PROJECT_OPERATION_ACTIONS, 'runtime-diagnostics', 'workspace-preferences', 'workspace-folder', 'workspace-profile', 'pick-folder', 'open-container', 'open-project-workspace', 'read-project-workspace',
 ]);
 export type ClaudeProjectOptions = {
   host: HostServices; signal?: AbortSignal; env?: NodeJS.ProcessEnv;
+  /** The plugin's sign-in client id (devtools `clientId`). */
+  clientId?: string;
   version?: string; pluginRoot?: string; configPath?: string;
   /** `purpose` selects one of the host's fixed prompts: a single repository or the repositories folder. */
   pickFolder?: (initialPath?: string, purpose?: 'repository' | 'repositories') => Promise<string | undefined>;
@@ -47,15 +50,19 @@ export function createClaudeProjectActions(options: ClaudeProjectOptions) {
       let data: unknown;
       if (request.action === 'workspace-preferences') {
         data = await readWorkspacePreferences({ env: options.env, configPath: options.configPath });
+      } else if (request.action === 'workspace-folder') {
+        // The repositories folder lives where the mainsequence CLI and the Codex plugin keep it.
+        await writeWorkspacePreferences({ baseDir: request.baseDir }, { env: options.env, configPath: options.configPath });
+        data = await readWorkspacePreferences({ env: options.env, configPath: options.configPath });
       } else if (request.action === 'workspace-profile') {
-        const session = createSessionService(options.host, { env: options.env, signal: options.signal });
+        const session = createSessionService(options.host, { env: options.env, signal: options.signal, clientId: options.clientId });
         const profile = await new RepositoryClient(session, requireBackend(request.backend)).getCurrentUserProfile();
         data = { organization: safeSlug(profile.organization || 'default') };
       } else if (request.action === 'runtime-diagnostics') {
         data = { version: options.version ?? 'unknown', nodeVersion: process.version,
           platform: `${process.platform} ${process.arch}`, pluginRoot: options.pluginRoot, configPath: options.configPath,
-          bundleHealth: { compiledEntry: await fs.stat(path.join(__dirname, '..', 'claudeRunner.js')).then(item => item.isFile()).catch(() => false),
-            projectAdapter: await fs.stat(path.join(__dirname, 'claudeProjectActions.js')).then(item => item.isFile()).catch(() => false),
+          bundleHealth: { compiledEntry: await fs.stat(path.join(options.pluginRoot ?? path.join(__dirname, '..', '..'), 'dist', 'claudeRunner.js')).then(item => item.isFile()).catch(() => false),
+            projectAdapter: await fs.stat(path.join(options.pluginRoot ?? path.join(__dirname, '..', '..'), 'dist', 'hosts', 'claudeProjectActions.js')).then(item => item.isFile()).catch(() => false),
             ...(options.pluginRoot ? { pluginRoot: await fs.stat(options.pluginRoot).then(item => item.isDirectory()).catch(() => false) } : {}) },
           capabilities: { pickFolder: Boolean(options.pickFolder), openContainer: Boolean(options.openContainer),
             openFolder: Boolean(options.host.openFolder), signedTerminal: Boolean(options.host.openTerminal) } };

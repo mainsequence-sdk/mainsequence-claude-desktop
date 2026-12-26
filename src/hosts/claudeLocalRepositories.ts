@@ -27,9 +27,9 @@ function absolute(input: unknown, message: string): string {
  * the injected fetch reports that as "no match" inside the public session service, so credential and
  * renewal handling stay devtools'.
  */
-export function createClaudeLocalRepositories(options: { host: HostServices; signal?: AbortSignal; env?: NodeJS.ProcessEnv; fetch?: typeof fetch }) {
+export function createClaudeLocalRepositories(options: { host: HostServices; signal?: AbortSignal; clientId?: string; env?: NodeJS.ProcessEnv; fetch?: typeof fetch }) {
   const transport = options.fetch ?? fetch;
-  const session = createSessionService(options.host, { env: options.env, signal: options.signal, requestTimeoutMs: 30_000,
+  const session = createSessionService(options.host, { env: options.env, signal: options.signal, clientId: options.clientId, requestTimeoutMs: 30_000,
     fetch: async (input, init) => {
       const response = await transport(input, init);
       if (response.status === 404 && new URL(String(input)).pathname === RESOLVE_PATH) {

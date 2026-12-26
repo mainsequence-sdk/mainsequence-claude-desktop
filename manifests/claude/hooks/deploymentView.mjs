@@ -13,6 +13,22 @@ const COLOUR = { success: '#2f9e5b', warning: '#d99a1b', error: '#d64545', info:
 export const stepKind = state => STEP_KIND[String(state || '').toLowerCase()] || 'info';
 export const stateLabel = state => { const value = clean(state || 'unknown').replace(/_/g, ' '); return value.charAt(0).toUpperCase() + value.slice(1); };
 export const kindLabel = run => run?.kind === 'workflow_run' ? 'Workflow run' : 'Deployment';
+const andList = items => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+/**
+ * `metatables-api.yaml: migrate failed`: the workflow steps that kept a blocked deployment from running, as Command
+ * Center says it. Its outcome alone (`workflow_prerequisite_failed`) names neither the step nor the workflow.
+ */
+export function blockedText(blockedBy) {
+  if (!blockedBy) return '';
+  const file = clean(blockedBy.workflowPath || '').split('/').pop() || 'Workflow', byState = new Map();
+  for (const step of blockedBy.steps || []) {
+    const state = clean(step.state || '').replace(/_/g, ' ');
+    byState.set(state, [...(byState.get(state) || []), clean(step.key || '')]);
+  }
+  const what = [...byState].map(([state, keys]) => `${andList(keys)} ${state}`).join(', ');
+  if (what) return `${file}: ${what}`;
+  return blockedBy.workflowState ? `${file}: the workflow ${clean(blockedBy.workflowState).replace(/_/g, ' ')}` : '';
+}
 export const isActiveRun = run => !!run && (ACTIVE.has(String(run.state)) || (run.deploymentRuns || []).some(owned => ACTIVE.has(String(owned.state))));
 export const runTitle = run => run.kind === 'workflow_run' ? `${run.repositoryName || 'Workflow'} · ${run.workflowPath ? run.workflowPath.split('/').pop() : 'workflow'}` : run.targetLabel || run.repositoryName || 'Deployment';
 export const stepLabel = step => step.key || step.name || step.id || 'step';
@@ -93,6 +109,7 @@ export function describeRun(run, nowIso) {
     `${kindLabel(run)}${run.kind === 'workflow_run' ? ` ${run.workflowPath}` : run.targetLabel ? ` of ${run.targetLabel}` : ''} — ${stateLabel(run.state)}${run.outcome ? ` (${run.outcome})` : ''}${run.reason ? ` · ${run.reason}` : ''}`,
     `${run.startedAt ? `Started ${formatWhen(run.startedAt)}` : `Created ${formatWhen(run.createdAt)}`}${run.finishedAt ? ` · finished ${formatWhen(run.finishedAt)}` : ''}${run.durationMs !== null && run.durationMs !== undefined ? ` · ${formatDuration(run.durationMs)}${isActiveRun(run) ? ` as of ${formatWhen(nowIso)}` : ''}` : ''}`];
   if (run.error) lines.push(`Error: ${run.error}`);
+  if (run.state === 'blocked' && blockedText(run.blockedBy)) lines.push(`Blocked by ${blockedText(run.blockedBy)}`);
   lines.push('Steps:');
   for (const step of run.steps || []) {
     const detail = [step.operation && `${step.operation}${step.resourceKey ? ` · ${step.resourceKey}` : ''}`, step.kind && step.kind].filter(Boolean).join(' ');
@@ -149,8 +166,10 @@ export function renderDeployments(p, state, actions, environment) {
   if (state.deployView === 'list') {
     const list = state.deployList, entries = list?.entries || [];
     return column([
-      button('deploy-back', '← Code', actions.closeDeployments, { plain: true, dim: true }),
-      inline([heading('Deployments'), list && caption(`${environment?.name || 'Environment'} · ${list.count} ${list.count === 1 ? 'entry' : 'entries'}`)], { justifyContent: 'space-between', flexWrap: 'wrap' }),
+      button('deploy-back', state.deployOrigin === 'home' ? '← Home' : state.deployOrigin === 'releases' ? '← Releases' : '← Code', actions.closeDeployments, { plain: true, dim: true }),
+      inline([column([heading('Deployments'), list && caption(`${environment?.name || 'Environment'} · ${list.count} ${list.count === 1 ? 'entry' : 'entries'}`)], { gap: 0 }),
+        button('deploy-refresh', state.deployListLoading ? 'Refreshing…' : 'Refresh', actions.refreshDeployments, { available: !state.deployListLoading })], { justifyContent: 'space-between', flexWrap: 'wrap' }),
+      state.deployPaused ? caption('Auto-refresh paused after an hour. Refresh starts it again.') : entries.some(isActiveRun) ? caption('Refreshing every 30 s while a run is active.') : null,
       state.deployListLoading && !entries.length && muted('Loading deployments…'),
       state.deployListError && status('error', state.deployListError),
       ...entries.map(entry => row(`deploy-row-${entry.uid}`, [
@@ -161,16 +180,15 @@ export function renderDeployments(p, state, actions, environment) {
       ], [badge(stateLabel(entry.state), stepKind(entry.state)), badge(kindLabel(entry))])),
       list && !entries.length && !state.deployListLoading && empty('No deployments', 'Deployments and workflow runs of this environment appear here.'),
       list && entries.length < list.count ? button('deploy-more', state.deployListLoading ? 'Loading…' : 'Load more', actions.moreDeployments, { plain: true, available: !state.deployListLoading }) : null,
-      inline([state.deployPaused ? caption('Auto-refresh paused after an hour.') : entries.some(isActiveRun) ? caption('Refreshing every 30 s while a run is active.') : null,
-        button('deploy-refresh', state.deployListLoading ? 'Refreshing…' : 'Refresh', actions.refreshDeployments, { plain: true, dim: true, available: !state.deployListLoading })], { justifyContent: 'flex-end' }),
     ]);
   }
-  const detail = state.deployDetail;
-  const back = button('deploy-back', state.deployHistory.length ? '← Workflow run' : state.deployOrigin === 'list' ? '← Deployments' : state.deployOrigin === 'home' ? '← Home' : '← Code', actions.deployBack, { plain: true, dim: true });
-  if (!detail) return column([back, muted('Loading the run…')]);
+  const detail = state.deployDetail, inReleases = state.deployOrigin === 'releases' && !state.deployHistory.length;
+  const back = button('deploy-back', state.deployHistory.length ? '← Workflow run' : state.deployOrigin === 'list' ? '← Deployments' : state.deployOrigin === 'home' ? '← Home' : state.deployOrigin === 'releases' ? '← Releases' : '← Code', actions.deployBack, { plain: true, dim: true });
+  const loading = inReleases ? 'Loading the deployment…' : 'Loading the run…';
+  if (!detail) return column([back, muted(loading)]);
   if (detail.hidden) return column([back, heading(detail.kind === 'workflow_run' ? 'Workflow run' : 'Deployment'), status('info', HIDDEN_DEPLOYMENT)]);
   const run = detail.run;
-  if (!run) return column([back, heading('Deployment'), detail.error ? status('error', detail.error) : muted('Loading the run…'),
+  if (!run) return column([back, heading('Deployment'), detail.error ? status('error', detail.error) : muted(loading),
     detail.error && button('deploy-retry', 'Try again', actions.refreshDeployments, { plain: true })]);
   const steps = run.steps || [];
   const selected = steps.find(step => step.id === state.deployStep) || defaultStep(run);
@@ -179,13 +197,14 @@ export function renderDeployments(p, state, actions, environment) {
   const ownedListed = uid => (run.deploymentRuns || []).some(owned => owned.uid === uid);
   return column([
     back,
-    inline([heading(runTitle(run)), badge(kindLabel(run))], { flexWrap: 'wrap' }),
+    inline([heading(inReleases && detail.title || runTitle(run)), badge(kindLabel(run))], { flexWrap: 'wrap' }),
     status(stepKind(run.state), `${stateLabel(run.state)}${run.outcome ? ` · ${run.outcome.replace(/_/g, ' ')}` : ''}${run.reason ? ` · ${run.reason.replace(/_/g, ' ')}` : ''}`),
     caption(`${runMeta(run) || 'Repository unknown'}${run.workflowPath ? ` · ${run.workflowPath}` : ''}${run.kind === 'deployment_run' && run.targetLabel ? ` · ${run.targetLabel}` : ''}`),
     caption(`${runTiming(run)}${isActiveRun(run) ? ` · as of ${formatWhen(detail.now)}` : ''}`),
     run.error && status('error', run.error),
+    run.state === 'blocked' && blockedText(run.blockedBy) && status('warning', blockedText(run.blockedBy)),
     detail.error && status('warning', detail.error),
-    run.kind === 'deployment_run' && run.workflowRun && inline([caption(`Started by workflow ${run.workflowRun.workflowPath}${run.workflowStepKeys?.length ? ` · serves ${run.workflowStepKeys.join(', ')}` : ''}`),
+    !inReleases && run.kind === 'deployment_run' && run.workflowRun && inline([caption(`Started by workflow ${run.workflowRun.workflowPath}${run.workflowStepKeys?.length ? ` · serves ${run.workflowStepKeys.join(', ')}` : ''}`),
       button(`deploy-workflow-${run.workflowRun.uid}`, 'Open workflow run', () => actions.openDeployment(run.workflowRun.uid, 'workflow_run', 'detail'), { plain: true })], { flexWrap: 'wrap' }),
     // Native keys live on Boxes; the Svg is a plain image inside its keyed slot, like agent icons.
     steps.length ? p.Box({ key: 'deploy-timeline', flexShrink: 0, children: [Svg({ source: timelineSvg(run, detail.now), alt: `Timeline of ${steps.length} ${run.kind === 'workflow_run' ? 'steps' : 'stages'} on the run's clock`, width: 360, isInteractive: false })] }) : null,
@@ -195,7 +214,7 @@ export function renderDeployments(p, state, actions, environment) {
       caption([step.operation && `${step.operation}${step.resourceKey ? ` · ${step.resourceKey}` : ''}`, step.name && step.name !== step.key && step.name, step.kind, step.needs?.length && `needs ${step.needs.join(', ')}`,
         step.reason && step.reason.replace(/_/g, ' ')].filter(Boolean).join(' · ')),
     ], [badge(stateLabel(step.state), stepKind(step.state)), step.durationMs !== null && step.durationMs !== undefined ? badge(formatDuration(step.durationMs)) : null])),
-    !steps.length && muted('This run has no steps yet.'),
+    !steps.length && muted(inReleases ? 'This deployment has no stages yet.' : 'This run has no steps yet.'),
     selected && card(`${run.kind === 'workflow_run' ? 'Step' : 'Stage'} ${stepLabel(selected)}`, [
       line('State', stateLabel(selected.state), stepKind(selected.state)),
       selected.startedAt && line('Started', formatWhen(selected.startedAt)),

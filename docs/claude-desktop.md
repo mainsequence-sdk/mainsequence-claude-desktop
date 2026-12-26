@@ -1,26 +1,44 @@
 # MainSequence for Claude Desktop Code
 
-MainSequence provides a native pane in local Claude Desktop Code sessions. Since
-0.4.11 the layout is a status header plus five sections with one active selection:
-**Home, Code, Projects, Agents, Tools**. The header shows the account, the organization
+MainSequence provides a native pane in local Claude Desktop Code sessions. The layout is a status header plus six sections with one active selection:
+**Home, Code, Projects, Agents, Tools, Releases**. The header shows the account, the organization
 environment, a running-operations counter that opens **Activity**, and **Settings**.
 There is no Accounts page, rotation configuration or launcher strip above the chat.
-Earlier releases used seven peer sections (General, Repositories, Current Repository,
-Projects, MCP, Agents, Activity); the redesign analysis, kept outside the repository, records why
-they were merged. The MainSequence emblem
+The MainSequence emblem
 comes from MainSequencePublic.
 
 ## Installation and opening
 
-Use Claude Desktop with function-hook plugins and streaming process support, plus
-Node 22+. The bundled Code engine tested during development is 2.1.295; the version
+Use Claude Desktop with function-hook plugins and streaming process support. The bundled Code engine tested during development is 2.1.295; the version
 of a separately installed command-line client does not establish GUI compatibility.
 The startup guard rejects engines older than 2.1.286; this is not a claim that every
 intermediate build has been tested.
 
-In **Customize → Plugins → Add marketplace → Add from repository**, enter
-`https://github.com/mainsequence-sdk/mainsequence-claude-desktop.git` and install
-MainSequence from `mainsequence-desktop`. The catalog supplies a versioned ZIP with
+Install it from a chat. Every Code session gets the path of the Claude engine running it
+in `CLAUDE_CODE_EXECPATH`, so Claude can run its own plugin installer with no terminal and
+no separately installed `claude`. In a local Code session, send:
+
+```text
+Install the MainSequence plugin: run "$CLAUDE_CODE_EXECPATH" plugin install mainsequence --marketplace mainsequence-sdk/mainsequence-claude-desktop
+```
+
+![Installing MainSequence from a Claude Desktop Code chat](images/install-from-chat.svg)
+
+Claude asks you to approve the command (**Allow once**), adds the marketplace if needed
+and installs MainSequence for your user; a new Code session shows **MainSequence** in its
+footer. To update from a chat, send: Update the MainSequence plugin:
+run `"$CLAUDE_CODE_EXECPATH" plugin marketplace update mainsequence-desktop`, then
+`"$CLAUDE_CODE_EXECPATH" plugin update mainsequence@mainsequence-desktop`. The pane's
+**Update to …** button runs the same two commands.
+
+The same install comes from **Customize → Plugins → Add marketplace → Add from
+repository**: enter `https://github.com/mainsequence-sdk/mainsequence-claude-desktop.git`
+and install MainSequence from `mainsequence-desktop`. From a terminal,
+`claude plugin install mainsequence --marketplace
+mainsequence-sdk/mainsequence-claude-desktop` does the same. A `claude` that rejects
+`--marketplace` needs `claude plugin marketplace add
+mainsequence-sdk/mainsequence-claude-desktop` first, then `claude plugin install
+mainsequence@mainsequence-desktop`. The catalog supplies a versioned ZIP with
 a pinned SHA-256. A local build remains unpublished until the release workflow runs.
 You can also upload a built ZIP using **Add plugin → Upload plugin**.
 
@@ -29,7 +47,8 @@ native pane; startup and plugin reloads do not automatically open it. The button
 the session footer remains available when the pane is closed. Click the
 button to reopen and focus the same pane without typing a command or submitting
 a message. `/ms` remains an optional fallback. The launcher preserves existing
-footer controls and does not read or save settings, accounts or credentials.
+footer controls and never saves settings, accounts or credentials; drawing it
+only reads what the other sessions changed.
 It appears in local Code sessions with the plugin loaded, not on Claude's home
 screen or unrelated chat surfaces. Claude controls its final position and native
 button styling: the tested Desktop build renders a compact text button in the
@@ -39,15 +58,40 @@ does not patch the Desktop application or register an unsupported toolbar button
 The approved browser preview defines grouping, navigation and content, not custom
 CSS injected into the Desktop application.
 
-The local candidate also shows [platform agent icons](agent-icons.md) in the agent
+The pane shows [platform agent icons](agent-icons.md) in the agent
 directory, details, composer activity band and attributed command/tool rows. Existing native
-transcript content and footer controls remain visible.
+transcript content and footer controls remain visible. The Agents list and its icons are
+shared by every session for ten minutes: pressing Agents, here or in another session, draws
+them at once without asking the backend, an older list is drawn while it is read again, and
+**Refresh** reads the list and every icon at once. While the pane stays on Agents the icons
+are re-checked every ten minutes with the backend's entity tags, so an icon changed in
+Command Center is redrawn on its own.
 
 Git/SSH, uv for Python, npm for frontend repositories and Docker/buildx for builds are
 required only for the corresponding operations. They are not installed silently.
-If Desktop cannot locate Node, configure its absolute path through the plugin's
-Node executable setting or **Settings → Advanced → Runtime & diagnostics →
-Executable overrides**.
+### What the worker runs on
+
+Nobody has to install Node.js. Every worker starts through the plugin's launcher, from
+devtools (`runtime/mainsequence-run.sh`; on Windows `runtime/mainsequence-run.ps1` gets it
+ready and the worker then starts on what it chose):
+
+1. A Node.js 22 or newer already on the machine (`PATH`, Homebrew, `/usr/local`, Volta,
+   nvm, fnm, asdf, mise or n; on Windows `PATH`, Program Files, nvm-windows, Volta, fnm or
+   Scoop) runs the worker, and nothing is downloaded.
+2. Otherwise the worker runs in **MainSequence's program** for this plugin version: the
+   worker and Node.js in one executable. Each release builds it for macOS (Apple silicon
+   and Intel), Linux (x64 and arm64) and Windows (x64 and arm64) and attaches it to its GitHub release; the plugin
+   pins each one's SHA-256 in `runtime/program.txt`. The launcher downloads the one for the
+   machine once per version (about 30 MB) and keeps it only if the hash matches and it
+   runs, in `~/Library/Application Support/MainSequenceCLI/programs` on macOS,
+   `~/.config/mainsequence/programs` on Linux or `%APPDATA%\MainSequenceCLI\programs` on
+   Windows. A version unused for two weeks is removed.
+
+The pane gets this ready once per session, before the first worker. While the program
+downloads, the header says so; if it cannot, the header names why with **Try again**, and
+nothing runs until then. **Settings → Advanced → Runtime & diagnostics** shows what the
+worker runs on. To use a particular Node.js 22 or newer, set its path under **Executable
+overrides → Node.js executable**; empty means automatic.
 
 ## Home
 
@@ -55,9 +99,73 @@ Home is the landing view. A **Next steps** card lists what is still missing (sig
 choose an environment, choose a repositories folder) with one button per step and
 disappears once everything is set. **This session** shows the Code session's folder;
 **Check status** reads its branch and SDK state through the existing `status` and
-`sdk-status` actions and offers **Update SDK** when one is supported. **Recent** shows
-the last three operations. Nothing is spawned on startup beyond the existing
+`sdk-status` actions and offers **Update SDK** when one is supported. **This session**
+is the one part of the pane that differs between Code sessions. **Recent** shows
+the last three operations of every session. Nothing is spawned on startup beyond the existing
 preference and session reads.
+
+Once you are signed in, a **Tutorial** card shows your onboarding checklist, read through
+devtools' `onboarding` action as the signed-in account: every tutorial and step the platform
+sends, in its order and with its words; one sent without a title is named by its key. The
+current step is the first that is neither done nor turned off. Its tutorial shows its steps,
+one line each, with the current one open: **Step N of M** of that tutorial, where it is done
+(nothing for a step done here in Claude), its words, its repository and its status. Every
+title, status, place and action is the platform's, or its own key made readable: the card has
+no words of its own for them. A step done in Command Center has **Open in Command Center**,
+when the Command Center URL is set in Settings; the step's actions follow, sent with
+`onboarding-step`, and the answer is the whole checklist and replaces the card. The other
+tutorials are folded under their done counts, and any other step opens on a press, with its
+own actions. A step's note is shown under its words. A step done here in Claude also shows the
+platform's instructions, what to do here, and what completes it, and leads with **Ask
+Claude**: it puts those words in Claude's input for you to read, change and send, and changes
+no step. A message you are already writing is kept. When the platform sends a step this version
+cannot read, the card says that a newer plugin is needed.
+The card is read when Home is shown, when the pane opens on Home, after a sign-in and on
+**Check again**, never on a timer. When a read fails, the card says why at the top, with
+the backend's answer, above the checklist last read if there is one; **Check again** reads it
+again. A person without an Organization has no checklist and no card.
+
+The model tool `ms_onboarding` is registered when the session starts. It reads the same
+checklist, with a summary of what is done and which step is next, and changes nothing:
+only the person changes a step, in the pane. For a step done here, the summary carries the
+platform's instructions and what completes the step, with its repository's name and UID, and
+Claude follows them rather than making steps up. It is denied while signed out.
+
+## One MainSequence across sessions
+
+MainSequence is one pane across all of your local Code sessions. Switching to a session
+in another project shows what you left in the last one:
+
+- the settings (backend, repositories folder, Command Center URL, organization folder,
+  Node executable);
+- the organization environment, so every session registers the same environment's
+  MainSequence tools, and a tool of the previous environment is refused with
+  *no longer connected*;
+- the section and what it has open: a repository detail, the deployments list or a run,
+  a project, an MCP, an agent's details, and the searches;
+- the Agents list and its icons, read once for every session and kept for ten minutes
+  (**Refresh** reads them again at once);
+- a sign-in, a sign-out, an MCP connected or disconnected, and a repository set up or
+  removed, which the other sessions read again;
+- Activity, the header's running counter and Claude's status line. Each operation carries
+  the name of the session folder that runs it. Only that session can cancel it. A running
+  operation whose session stops reporting for three minutes is shown as **Interrupted**.
+  Reads that only draw a session's own screen (status checks, listings) stay in that
+  session's Activity.
+
+Only the **This session** card on Home belongs to the session: its folder, branch, SDK
+status and latest deployment. Agent conversations stay in the Claude chat they were
+started in, and an environment change ends the selected one there.
+
+The plugin keeps this in its own Claude Code store file, which every session reads from disk.
+A session reads it again when its pane opens or is drawn (Desktop draws a session when you
+switch to it), every two seconds while its pane is open, and before a MainSequence tool runs,
+so a session in the background follows an environment chosen elsewhere before its tools
+are used. Each session writes only what the person changed in it, one store key at a
+time under the store's file lock, so two sessions never overwrite each other's keys. A
+setting is written once typing pauses for a moment; while it is waiting, that session keeps
+its own value. A screen choice made in two sessions at once ends with the last one written.
+A session's Activity older than a week is removed.
 
 ## Settings: MainSequence login and workspace
 
@@ -66,20 +174,88 @@ new sign-in. It reads the existing local repositories preference when available;
 a missing preference defaults to the user's `mainsequence` home folder. These
 startup reads do not overwrite configuration.
 
+Settings opens on the MainSequence account. Everything else is a folded section of
+**Advanced**: **Workspace** (repositories folder, backend URL, Command Center URL),
+**Runtime & diagnostics** and **Local discovery**. Their defaults work, so nothing there is
+needed to start. A repositories folder that could not be saved for Codex and the CLI, or
+saved preferences that could not be read, is reported in Advanced even while Workspace is
+folded.
+
 Use **Sign in with browser** for MainSequence authorization. A signed-in card shows
 the account and connection state. **Check connection** verifies it; **Manage
 account** expands **Renew session** and the confirmed **Sign out** action. These use
 the existing shared machine-session service and concern MainSequence only.
 
-Workspace settings show actual editable values, not example placeholders. Saved
+The plugin signs in under its own client id, `mainsequence-claude-desktop-plugin`, so
+MainSequence records that Claude is connected. On a machine where another MainSequence
+tool is already signed in, the plugin signs in once itself: until then it shows signed
+out, with "Claude has not signed in to MainSequence yet. Sign in once from here; your
+other MainSequence tools stay signed in." That sign-in becomes the shared session, and
+the other tools continue with it. After that, Claude uses the shared session like every
+other tool; a sign-in by another person asks for one more.
+
+While a sign-in waits for the browser (up to five minutes), the pane, and the band above
+the composer when it shows, say so with **Copy sign-in link** and **Cancel**. The link is
+the page the browser was sent to, for pasting into another browser; where the surface has
+no clipboard the link is shown instead. It stays in that session and never reaches Activity
+or the other sessions. When the page's host resolves to a local-network address (a private
+or link-local range, not loopback), macOS lets a browser open it only when the browser is
+allowed under System Settings → Privacy & Security → Local Network. A browser that is not
+allowed fails with `ERR_ADDRESS_UNREACHABLE` while terminal tools still reach the same
+address.
+
+Before the page opens, the worker reads that setting for the default browser from the
+network extension preferences (`/Library/Preferences/com.apple.networkextension.plist`),
+where macOS keeps one rule per executable path. Chrome also runs from copies of itself
+(`…code_sign_clone…/Google Chrome.app.bundle`), each with a rule of its own, so the rule
+of the copy that is running decides; a browser that is not running is judged by the rule
+for its installed path. When that rule is off, the pane and the band say so in the error
+colour, with the browser, the host and its address ("Google Chrome can't reach
+`<host>` (`<address>`): Local Network is off"), and how to turn it on. When the
+rule can't be read, or macOS has not asked about that copy yet, the pane keeps the hint
+above. Nothing is changed, and nothing leaves the machine.
+
+A MainSequence login ends a fixed time after sign-in (five days by default), however
+often it is used; devtools reads that moment from the saved login without contacting the
+backend. Every Code session follows it:
+
+- From a day before, the pane's header and a band above the composer say when the
+  session ends ("MainSequence session ends tomorrow at 12:30") with **Sign in again**.
+  Signing in starts a new login and clears the warning in every session. **Not now**
+  hides the band in that session until the login's next stage.
+- At that moment the session shows signed out without asking the backend: **Sign in**
+  in the header, the band and Home say when it ended, and the sections that need an
+  account say so with **Sign in again**. A session started after the end shows the same
+  and loads nothing for the old login.
+- One notice per stage (ending soon, ended) is raised by whichever session sees it
+  first; the sessions claim it in the plugin store. Claude Desktop has no notification
+  channel for plugins, so the notice is a toast in that session.
+- Settings names when a signed-in login ends.
+
+A login the backend revoked sooner is found by the first request it refuses (loading
+environments, agents or tools), which asks the backend once. The pane then shows the
+backend's reason with **Sign in** in the header and beside the message, instead of
+leaving an empty environment selector. Signing in loads the environments again and
+selects the one the sessions share. A permission the account lacks (HTTP 403) is an
+ordinary error and never asks for a sign-in. Any other failed environment load shows its
+reason with **Try again**.
+
+Workspace settings (**Settings → Advanced → Workspace**) show actual editable values, not example placeholders. Saved
 plugin values take precedence. Otherwise, shared devtools resolves the backend from
 `MAINSEQUENCE_ENDPOINT`, then the existing MainSequence configuration, then
-`https://api.main-sequence.app`. The repositories folder uses the existing absolute
-`mainsequence_path`, otherwise `<home>/mainsequence` displayed as a full path.
+`https://api.main-sequence.app`. The repositories folder is the one the `mainsequence`
+CLI and the Codex plugin keep, `mainsequence_path` in the CLI's configuration, otherwise
+`<home>/mainsequence` displayed as a full path. Editing it in Settings saves it there once
+typing settles, so Codex and the CLI use the new folder too; a folder changed in Codex or
+the CLI appears when the pane is opened again. A folder only an older plugin version saved
+is written there once. The folder is read as the CLI reads it: `~` is your home folder and
+a bare name such as `mainsequence-dev` is a folder in it, whichever folder the Code session
+has open. Repositories are set up in, and listed from, `<folder>/<organization>/projects/`,
+the folder the CLI uses too.
 Defaults are usable without saving and do not depend on successful authentication.
-Startup resolution never overwrites a user's in-progress edits. Edits apply for the
-current session; **Save settings** retains them for future sessions. Unknown/legacy
-fields remain intact. Startup never writes the shared configuration.
+Startup resolution never overwrites a user's in-progress edits. There is no Save step:
+an edit applies at once and reaches every other session shortly after typing stops.
+Unknown/legacy fields remain intact. Startup never writes the shared configuration.
 Runtime diagnostics and the Node executable override are collapsed under Advanced.
 Technical JSON is hidden until requested.
 
@@ -136,7 +312,7 @@ not silently migrate other projects or rewrite their provider settings.
 
 ### Deployments
 
-A local repository detail has a **Deploys** card (since 0.4.16) with the latest
+A local repository detail has a **Deploys** card with the latest
 workflow run or deployment of the checked-out branch in the selected organization
 environment: its state in the host's status colour, repository · branch · commit,
 when it started and its duration, and a progress rail of step glyphs (● succeeded,
@@ -167,8 +343,8 @@ deployment. A deployment is shown to the people who can see its release or Job."
 without saying whether it exists, as in Command Center. While a shown run is
 pending, queued or running and the pane is open, that run is refreshed every 10 s
 and the list every 30 s; the timers stop when the run settles, the section changes,
-the pane closes or the session ends, and pause after an hour until **Refresh**.
-Nothing polls when nothing is active. Remote runs are remote state, not local
+the pane closes or the session ends, and pause after an hour until **Refresh**, beside
+the list's heading. Nothing polls when nothing is active. Remote runs are remote state, not local
 operations: they never count in the header's running counter, Activity or Claude's
 status line.
 
@@ -179,26 +355,75 @@ with its steps and states as text, and with `logs: true` the last 80 log lines o
 first failed step. It reads only and needs no confirmation; it is denied while no
 environment is selected.
 
+### Releases
+
+**Releases** is the deployment history of resource releases (APIs, agents and static
+sites) in the selected environment, as Command Center's Deployment History shows it: one
+row per deployment, newest first. It has no workflow runs, Jobs or image builds, and it is
+not a list of releases: a release that wasn't deployed in the window has no row.
+
+Each row shows the repository and release (an agent by its own name, because release
+names such as `app` repeat across repositories), its type, branch, commit, the date and
+time it started, its state, its stages with the one it is at or stopped at, its duration,
+its source and, when it failed, the error. A deployment its workflow blocked names the
+workflow step that failed, as Command Center does (`metatables-api.yaml: migrate failed`),
+rather than only `Workflow prerequisite failed`; so do its detail, the **Notify me** toast
+and the model tools. Times are written in the machine's time zone,
+named under the history (`Times in UTC+01:00.`). The history opens on the last day;
+**7 days / 30 days / 90 days** read longer ones when chosen, 25 deployments at a time
+(**Load more**). **All types / APIs / Agents / Static sites** and **This repository**
+(when the session folder is a known checkout) filter on the backend. A deployment opens
+its stages and logs. While a read the person started is under way (opening the section,
+**Refresh**, a window or type, **Load more**), Claude's own progress bar says what is being
+read (`Loading the last 30 days`): above the rows, or beside **Load more** for the next
+page. A host without the progress element says it in text. The 30 s check below shows no
+bar.
+
+While the section is shown and the pane is open, one check every 30 s reads only the
+release deployments still queued or running, so a deployment that starts after the history
+was read appears by itself; every session uses the same answer for 25 s, so several open
+sessions don't each ask the backend. The history is read again only when a shown
+deployment ends or another starts. The heading says when the history was last read or
+checked (`updated 09:40:21`). The check stops when the section changes, the pane closes or
+the session ends, and pauses after an hour in which nothing started or ended, until
+**Refresh**. **Refresh**, beside the heading, reads the history again at once, even while another
+read is under way.
+**Notify me** on a deployment in progress re-reads only that deployment every 15 s, shows
+`MainSequence: deploying <repository> · <release> <stages done>/<stages>` in Claude's
+status line, and when it ends shows a toast with how it ended. It stops then, or after an
+hour.
+
+The model tool `ms_releases` is registered with the environment selection. `action`
+`history` returns the same deployments over `days` (default 1), filtered by `release`
+(name or uid), `kind` or `thisRepository`; `active` returns what is deploying now; `wait`
+waits up to `timeoutSeconds` (at most 120) for the release's deployment in progress, or
+`runUid`, to end, re-reading it every 10 s, and says when it is still running so Claude
+can call again. When several deployments match a name it asks for the `runUid`. It reads
+only and needs no confirmation; it is denied while no environment is selected.
+
 ## MainSequence Projects
 
 Projects lists `OrganizationProject` records within the selected environment.
 Search and pagination use the backend. Select a project to load its visible member
 branches, grouped by repository. Repository and branch buttons open their exact
 Command Center detail when Settings has a Command Center URL; otherwise they open
-the authorized GitHub repository/branch. A project link requires that platform URL.
+the authorized GitHub repository/branch. **Open in Command Center** appears only when that URL
+is set; setting up a project never needs it.
 An inaccessible parent repository does not hide an otherwise visible project branch.
 
 **Set up project locally** reviews the selected project, then:
 
 1. Prepares any missing ordinary repositories using existing setup and deploy keys.
-2. Creates or reuses a UID-scoped container under
-   `<base>/<organization>/organization-projects/<backend-hash>/`, with a workspace
-   child named exactly after the project: **Ontology**, including its case, with no UID suffix.
+2. Creates or reuses the project's container,
+   `<base>/<organization>/organization-projects/<project>-<uid>`, beside the
+   organization's other projects (a container still in an older backend-hash folder
+   moves up on its next setup), with a workspace child named exactly after the project: **Ontology**, including its case, with no UID suffix.
 3. Creates independent repository branch checkouts alongside that workspace or switches
    existing clean checkouts to their assigned branches, then opens the workspace in Claude.
 4. On startup in that folder, the enabled MainSequence plugin explicitly adds every
-   member checkout using Claude's native `/add-dir` command. It confirms attachment
-   separately from Git preparation and shows a retry control if any attachment fails.
+   member checkout using Claude's native `/add-dir` command. The pane header shows this
+   only while it runs, or with a retry control if any attachment fails; once every
+   checkout is attached, Home's **This session** card says so.
 
 The workspace manifest records all repository paths and branch UIDs. Multiple
 branches of one repository get separate checkouts. Source repositories keep their
@@ -249,8 +474,8 @@ session starts with only the saved, validated environment's tools. New registrat
 are available from the next prompt. Exact release identities remain pinned.
 
 Connecting or disconnecting an MCP re-reads the environment's saved connections and
-each one's tool catalog (since 0.4.17, a refresh tolerates a backend that is briefly
-unreachable, such as a local development server restarting). Since 0.4.18 a connection's
+each one's tool catalog (a refresh tolerates a backend that is briefly
+unreachable, such as a local development server restarting). A connection's
 names are stored with it: connecting an MCP reads the release's name and its repository's
 name and saves them in `mcp-connections.json` as `name`, `display_name` and
 `code_repository_branch_uid`, so a listing labels the connection without a backend
@@ -263,9 +488,24 @@ refresh and is named in a warning under the list; **Refresh** or **Re-register t
 reads it again. Only a disconnected MCP loses its tools, and a failed listing keeps the
 current environment's tools in place.
 
-Activity shows actual operations from the session, their running/completed/failed/
-cancelled status, progress text, outcome and partial-effect warnings. Result details
-are collapsed. Cancellation stops the worker stream; it does not promise rollback.
+The registered tools come from devtools' shared project-tool registry (devtools
+ADR 0004): the hook asks the worker for the catalog (`mcp-catalog`) and registers what it
+returns, first from the shared `project-tool-catalog.json` beside `mcp-connections.json`, so
+the environment's tools are available at once at startup, then after a forced read of every
+connection. Names, descriptions (`MainSequence <release name> [<environment>]: <tool>`),
+schemas and results are the bytes devtools produces, so a tool has the same name in Claude
+and in the Codex plugin; a remote tool name longer than 32 characters is cut there (none in
+the current CRM catalog), its hash and identity unchanged. The retention of an unreadable
+connection's tools lives in that shared file. A tool call runs devtools' `mcp-tool-call` in
+one worker: the remote blocks and a JSON block with summary, effects, error and structured
+content, converted to Messages API blocks by the hook. devtools gives the project request
+120 s and honours a tool's advertised timeout up to 300 s, and its error messages name the
+endpoint, the request and the status.
+
+Activity shows actual operations, their running/completed/failed/cancelled status,
+progress text, outcome and partial-effect warnings. It lists this session's operations
+and the other sessions' (see [One MainSequence across sessions](#one-mainsequence-across-sessions)).
+Result details are collapsed. Cancellation stops the worker stream; it does not promise rollback.
 MCP discovery runs alongside connected-tool registration. Tools lists the connected
 MCPs of the selected environment as rows with their registered tool count; **Add MCP** opens a search over the environment's releases
 with a **Connect** button per result, and a connected MCP's detail lists its tools.
@@ -299,6 +539,7 @@ conversation through Claude, task polling, local continuity and uncertain reques
 | Dependency install and sync | Python installation uses `uv sync`; frontend installation uses `npm ci`. Dependency-only synchronization uses the project-local SDK. Mutating operations use repository locks and cancellation. |
 | SDK status and supported updates | Existing SDK contracts; no invented Python update support. |
 | SDK skills and instructions | Python instruction updates, frontend skill installation with a preview, and shared skills synchronization with MCP skills enabled for this host. User instructions remain governed by the SDK's merge behavior. |
+| Onboarding checklist | The Tutorial card on Home and the read-only `ms_onboarding` tool: devtools' `onboarding`, `onboarding-step` and `onboarding-link` as the signed-in account; no environment needed. |
 | MainSequence Projects | Environment-scoped project search, pagination and member branches; exact repository/branch links; repeatable local project setup and native Claude folder link. |
 | Open folder | Reveals the selected directory in the OS folder viewer. Selecting an action target does not silently change the Code session's working directory. |
 | Signed terminal | Represented in the UI and capability model. The current adapter has no supported native terminal-opening callback; it reports unavailable. |
@@ -308,6 +549,7 @@ conversation through Claude, task polling, local continuity and uncertain reques
 | Diagnostics/errors/previews | Bundle/runtime checks, actionable errors, Activity results/cancellation, explicit mutation confirmations, and previews for supported SDK/skills operations, Docker, container configuration and local deletion. Cancellation can leave partial effects, which are reported. |
 | Agent discovery and conversations | Shared environment selector, public card details, session preparation without sending, editable native command drafts, separate per-agent status and approved follow-ups, Task status/wait/cancel and local conversation continuity. |
 | MCP discovery/connections/tools | Search/paginate project MCPs, connect/disconnect exact releases, inspect/call tools and register them for Claude. Tool calls request approval and disconnected tools are refused. |
+| Releases | The deployment history of resource releases only, newest first, with a deployment's stages and logs, a 30 s check for deployments that start or end while it is shown, **Notify me**, and the read-only `ms_releases` tool. |
 | Deployment history | Latest run of the checked-out branch, run detail with an SVG step timeline, step records and cursor-paged logs, the environment-wide list, 10 s / 30 s polling of active runs only, and the read-only `ms_deployment_status` tool. Hidden runs use Command Center's wording. |
 
 The signed-terminal, session-navigation and container-launch limitations are explicit
@@ -316,7 +558,7 @@ table. Dormant legacy extension panels/scripts are not treated as active feature
 
 ## Claude accounts and provider preservation
 
-Claude account switching is removed in 0.4.0. The plugin has no account list,
+The plugin does not switch Claude accounts. It has no account list,
 sign-in/rotation controls, usage thresholds, token projection, quota polling,
 credential refresh/recovery loop or account-related prompt/model-dispatch hooks. The worker rejects
 the former `accounts` domain. Claude's own account and provider controls manage
@@ -331,19 +573,38 @@ This feature consumes existing human Project APIs; no backend endpoints or schem
 
 ## Upgrade, removal and troubleshooting
 
+The pane header always shows the running plugin version. When the pane starts, and
+when it is reopened more than six hours after the last check, the worker compares that
+version with the `mainsequence-desktop` catalog on this repository's default branch and
+with the copy Claude has installed (`plugin list --json` through the engine that runs the
+session). The header then shows **Up to date**, **Update to** the published version, or
+that a newer version is installed and needs a new Code session. **Check for updates**
+retries when the catalog could not be reached; the check is quiet and stays out of
+Activity.
+
+**Update to** asks for confirmation, then runs `plugin marketplace update
+mainsequence-desktop` and `plugin update mainsequence@mainsequence-desktop` in the
+installed scope through that engine, and appears in Activity. It never accepts an
+install command a catalog declares. The running session keeps its version until a new
+Code session starts; Claude keeps earlier versions in its plugin cache, so the open pane
+keeps working. When the engine cannot be found, the plugin was uploaded rather than
+installed from the marketplace, or the updater fails, the pane lists the manual steps.
+
 Update through the plugin manager or install the built archive. Fully close old
-Code sessions and start fresh sessions after upgrading from 0.3.x. An already
-running old plugin process retains its old hooks until it exits. This release does
-not try to rewrite authentication inside that process or delete stored profiles.
-Disabling/uninstalling the plugin does not revoke MainSequence credentials or
+Code sessions and start fresh sessions after upgrading. An already
+running old plugin process retains its old hooks until it exits. Disabling/uninstalling the plugin does not revoke MainSequence credentials or
 remove projects. Use MainSequence's confirmed Sign out action only when desired.
 
 If the pane is missing, verify a local Code session with the plugin enabled, then
-use `/ms`. For worker failures, open **Settings → Advanced → Runtime & diagnostics**.
+use `/ms`. When the worker gives no answer, the pane says which step failed on the machine
+the session runs on, and what fixes it: the session's folder no longer exists (a deleted
+worktree), Node.js could not be got ready or could not start from the configured path, the plugin's worker files are missing there, Node.js is older than 22, Node.js exited with
+a code, the worker was stopped by a signal, or it ended without an answer the pane reads
+(a pane and worker from different versions). What the worker wrote to stderr only picks
+the message and is never shown. Then open **Settings → Advanced → Runtime & diagnostics**.
 For operation failures, inspect Activity before retrying; cancellation can leave
 partial filesystem effects. Backend changes clear stale connection/repository
 results so another backend's state is not displayed as current.
 
-See [verification](claude-desktop-verification.md),
-[distribution](claude-desktop-distribution.md) and
+See [distribution](claude-desktop-distribution.md) and
 [architecture](adr/0004-claude-desktop-mod.md).
