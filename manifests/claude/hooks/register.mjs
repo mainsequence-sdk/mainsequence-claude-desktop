@@ -1525,6 +1525,7 @@ const ONBOARDING_ACTIONS = ['onboarding', 'onboarding-step', 'onboarding-link'];
 const ONBOARDING_TOOL = 'ms_onboarding';
 const ONBOARDING_TOOL_SPEC = { name: ONBOARDING_TOOL, description: clean('MainSequence onboarding: read-only. The person\'s onboarding checklist, the same one Command Center\'s Tutorial shows: '
   + 'its tutorials, and every step in order with its tutorial, title, repository, whether it is done or turned off, and where it is done (place command_center for Command Center, or harness for a step done here in the code assistant). '
+  + 'Plan or do a step only when its place is harness. Any other step is the person\'s, done where placeLabel says: name it and where it is done, and do not plan it, do it or work around it here, whatever tools you have. '
   + 'A harness step carries instructions, what to do here, and completedWhen, what completes it: follow them, and never make up a step\'s instructions. '
   + 'summary says how many are done and which step is next. The person marks, turns off, turns on or redoes a step in the MainSequence pane; never offer to do it for them.'),
   inputSchema: { type: 'object', properties: {}, additionalProperties: false } };
@@ -1612,7 +1613,8 @@ async function onboardingAction($, state, stepKey, action) {
  */
 async function askOnboarding($, state, stepKey) {
   const step = heldChecklist(state, signedInAccount(state))?.steps.find(item => item.key === stepKey);
-  if (!step?.instructions || state.closed) return;
+  // Only the platform decides what is done here: a step of another place is never drafted for Claude.
+  if (step?.place !== 'harness' || !step.instructions || state.closed) return;
   const draft = await $.prompt.read();
   if (draft.text.trim()) { $.ui.toast('Your message was kept. Clear Claude’s input to ask about this step.'); return; }
   const filled = await $.prompt.fill({ text: [step.instructions, step.completedWhen].filter(Boolean).join(' '), mode: 'replace' });
@@ -1627,6 +1629,9 @@ async function onboardingTool($, state, e) {
   const result = await execute($, state, request('devtools', 'onboarding', onboardingScope(state)), true);
   const checklist = result.status === 'success' ? onboardingChecklist(result) : null;
   if (checklist && !state.closed && backend === state.fields.backend && account === signedInAccount(state)) { await holdOnboarding($, state, { backend, account, checklist }); update($); }
+  // The next step done elsewhere is the person's: Claude is told so with the answer, not only in the tool's description.
+  const next = currentStep(checklist);
+  if (next && next.place !== 'harness') return toolResult({ ...result, summary: `${result.summary} That step is not done here in Claude: do not plan it or do it. Tell the person where it is done.` });
   return toolResult(result);
 }
 

@@ -3018,6 +3018,7 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
   // The arrows page through the tutorial; its first step has none before it.
   await f.pressIn(band, 'tutorial-card-previous'); band = await f.band();
   assert.match(JSON.stringify(band), /Step 1 of 3.*Title of create_repository.*Note on create_repository/s); assert.equal(f.find(band, 'tutorial-card-previous').props.disabled, true);
+  assert.equal(f.find(band, 'tutorial-card-create_repository-ask'), undefined, 'a step done elsewhere is not Claude’s to do');
   await f.pressIn(band, 'tutorial-card-next'); band = await f.band();
   await f.pressIn(band, 'tutorial-card-run_migration_job-ask');
   assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled.text), ['How to run_migration_job. Done when run_migration_job.']);
@@ -3039,6 +3040,21 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
   await f.pressIn(await f.band(), 'tutorial-card-run_market_job-mark_done');
   assert.equal(f.find(await f.band(), 'mainsequence-tutorial-card'), undefined);
   const mark = f.find(await f.footer(), 'mainsequence-tutorial'); assert.equal(mark.props.label, '?'); assert.equal(mark.props.variant, undefined);
+});
+
+test('Claude plans or does only the steps the platform places in the code assistant', async () => {
+  // Even with instructions, a Command Center step is the person's.
+  const steps = place => [{ key: 'connect_cloud', scope: 'user', place, tutorial: 'platform_setup', status: 'todo', turned_off: false, completed_at: null, completed_how: null, answer: null,
+    title: 'Connect your cloud', instructions: 'Create the role.', completed_when: 'Done when connected.' }];
+  for (const [place, here] of [['command_center', false], ['harness', true]]) {
+    const read = action => { const checklist = devtools.parseOnboardingChecklist({ steps: steps(place) }); return { ...success(action, checklist), summary: devtools.onboardingSummary(checklist) }; };
+    const f = await cardSession({ stores: new Map(), answer: read }), band = await f.band();
+    assert.match(JSON.stringify(band), /Connect your cloud/); assert.equal(!!f.find(band, 'tutorial-card-connect_cloud-ask'), here);
+    assert.equal(/Create the role|Done when connected/.test(JSON.stringify(band)), here);
+    const body = JSON.parse((await f.emit('tool.call', { tool: 'mcp__mainsequence__ms_onboarding', tool_use_id: 'o1' })).result[0].text);
+    assert.equal(/do not plan it or do it/.test(body.summary), !here); assert.equal(/Create the role/.test(body.summary), here);
+    assert.equal(f.calls.some(call => call.filled), false);
+  }
 });
 
 test('sessions share the checklist and the minimized card without asking the platform again', async () => {
@@ -3063,7 +3079,8 @@ test('ms_onboarding gives the model the checklist to read and nothing to change'
   const answer = await f.emit('tool.call', { tool: 'mcp__mainsequence__ms_onboarding', tool_use_id: 'o1' });
   assert.equal(answer.isError, undefined);
   const body = JSON.parse(answer.result[0].text);
-  assert.match(body.summary, /1 of 2 onboarding steps done\. Next: step 2, Connect cloud \(Command center\)\./);
+  assert.match(body.summary, /1 of 2 onboarding steps done\. Next: step 2, Connect cloud \(Command center\)\..*not done here in Claude: do not plan it or do it/);
+  assert.match(spec.description, /Plan or do a step only when its place is harness/);
   assert.deepEqual(body.data.steps.map(step => [step.key, step.placeLabel]), [['connect_code_assistant', 'Command center'], ['connect_cloud', 'Command center']]);
   assert.equal(sent(f, 'onboarding-step').length, 0);
   const signedOut = fixture({ respond: domain => success(domain.request.action, domain.request.action === 'auth-status' ? { authenticated: false } : {}) });

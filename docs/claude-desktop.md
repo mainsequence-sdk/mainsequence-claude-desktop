@@ -143,7 +143,10 @@ The model tool `ms_onboarding` is registered when the session starts. It reads t
 checklist, with a summary of what is done and which step is next, and changes nothing:
 only the person changes a step, in the pane or on its card. For a step done here, the summary carries the
 platform's instructions and what completes the step, with its repository's name and UID, and
-Claude follows them rather than making steps up. It is denied while signed out.
+Claude follows them rather than making steps up. Claude plans or does a step only when the platform
+says it is done in the code assistant (`harness`). Any other step is yours, done where the platform
+says: **Ask Claude** is not offered for it, and the tool tells Claude to name it and leave it. It is
+denied while signed out.
 
 ## One MainSequence across sessions
 
