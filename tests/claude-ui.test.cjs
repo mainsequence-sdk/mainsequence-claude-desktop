@@ -103,12 +103,26 @@ test('a setup finishing after an environment change never opens the old workspac
   assert.equal(f.find(await f.pane(),'project-open-local'),undefined);
 });
 
+/** The props Claude accepts on each element. It refuses the whole pane, which then draws nothing, for one it does not know. */
+const ELEMENT_PROPS = Object.fromEntries(Object.entries({
+  Text: 'hover color backgroundColor dimColor size weight mono tabular bold italic underline strikethrough inverse dir wrap maxLines',
+  Button: 'key label hotkey action plain dimColor variant role autoFocus hover onPress disabled',
+  Select: 'key label options value autoFocus onSelect',
+  Code: 'source language path startLine format wrap',
+  Markdown: 'key text dimColor onLinkPress pressableLinks',
+  Svg: 'source alt width height isInteractive',
+  Progress: 'label value max valueText color',
+  Input: 'key label placeholder value submitLabel rows autoFocus onInput onSubmit',
+  Box: 'key hover position top left right bottom anchor flexDirection flexGrow flexShrink flexWrap alignItems alignSelf justifyContent gap columnGap rowGap width height minWidth minHeight margin marginX marginY marginTop marginBottom marginLeft marginRight padding paddingX paddingY paddingTop paddingBottom paddingLeft paddingRight borderStyle borderColor borderDimColor backgroundColor overflow overflowX overflowY display mono blur',
+}).map(([type, names]) => [type, new Set(['key', 'children', ...names.split(' ')])]));
+
 function fixture(options = {}) {
   const stores = options.stores || new Map();
   // `tools` lists the MCP and agent tools; the fixed deployment, release and onboarding tools are recorded in `registered`.
   const hooks = [], calls = [], tools = [], registered = [], timers = [], env = new Map(Object.entries({HOME:'/fixture/home',...(options.env || {})}));
   // A host older than the Progress element hands out no Progress (`withoutProgress`).
   const elements = Object.fromEntries(['Box', 'Text', 'Button', 'Input', 'Select', 'Code', 'Markdown', 'Svg', 'Link', ...(options.withoutProgress ? [] : ['Progress'])].map(type => [type, props => {
+    for (const name of Object.keys(props)) if (ELEMENT_PROPS[type] && props[name] !== undefined) assert.ok(ELEMENT_PROPS[type].has(name), `Claude refuses ${type} prop "${name}"`);
     if (type === 'Code' && props.wrap !== undefined) assert.equal(typeof props.wrap, 'string');
     if (type === 'Progress') { assert.ok(typeof props.label === 'string' && props.label.trim(), 'Progress needs a label'); assert.equal(props.value, undefined, 'a read has no known end'); }
     if (type === 'Select') assert.ok(props.options.length > 0 && props.options.length <= 64, 'Native Select supports 1–64 options');

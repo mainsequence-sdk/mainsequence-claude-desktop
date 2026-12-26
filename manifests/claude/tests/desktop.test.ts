@@ -755,7 +755,8 @@ test('Home shows the platform’s tutorials, open at the step the person is on, 
   const label=key=>key[0].toUpperCase()+key.slice(1).replaceAll('_',' ');
   const checklist=()=>{
     const rows=[['connect_cloud','platform_setup','done'],['install_metatables','projects','done'],['push_tutorial_repository','own_project','done'],['run_migration_job','own_project',migrated?'done':'todo'],['run_market_job','own_project','todo']];
-    const steps=rows.map(([key,tutorial,status],index)=>({key,tutorial,status,scope:'user',place:tutorial==='own_project'?'harness':'command_center',turnedOff:false,completedAt:null,completedHow:null,answer:null,description:null,
+    const steps=rows.map(([key,tutorial,status],index)=>({key,tutorial,status,scope:'user',place:tutorial==='own_project'?'harness':'command_center',turnedOff:false,completedAt:null,completedHow:null,answer:null,description:`About ${key}`,
+      note:`Note on ${key}`,instructions:tutorial==='own_project'?`How to ${key}`:null,completedWhen:tutorial==='own_project'?`Done when ${key}`:null,
       repositoryName:tutorial==='own_project'?'example-tutorial':null,number:index+1,title:label(key),label:label(status),scopeLabel:'User',placeLabel:tutorial==='own_project'?null:'Command center',
       actions:status==='done'?[{action:'redo',label:'Redo'}]:[{action:'mark_done',label:'Mark done'},{action:'turn_off',label:'Turn off'}]}));
     const tutorials=['platform_setup','projects','own_project'].map((key,index)=>{const own=steps.filter(step=>step.tutorial===key),done=own.filter(step=>step.status==='done').length;
@@ -774,7 +775,7 @@ test('Home shows the platform’s tutorials, open at the step the person is on, 
   });
   await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});await clock.settle();
   const ui=await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});await clock.settle();
-  for(const text of ['Tutorial','3 of 5 done','3. Own project','Step 2 of 3','Run migration job','example-tutorial','Todo'])expect(await ui.find({type:'Text',text}),text).toBeDefined();
+  for(const text of ['Tutorial','3 of 5 done','3. Own project','Step 2 of 3','Run migration job','example-tutorial','Todo','About run_migration_job','Note on run_migration_job','How to run_migration_job','Done when run_migration_job'])expect(await ui.find({type:'Text',text}),text).toBeDefined();
   for(const key of ['toggle-tutorial-platform_setup','toggle-tutorial-projects','tutorial-show-push_tutorial_repository','tutorial-show-run_market_job'])expect(await ui.find({key}),key).toBeDefined();
   expect(await ui.find({key:'tutorial-show-connect_cloud'})).toBeUndefined();
   await ui.press({key:'toggle-tutorial-platform_setup'});

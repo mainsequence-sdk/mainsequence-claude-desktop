@@ -49,7 +49,7 @@ export function renderTutorial(p, state, actions, account) {
         [badge(step.label, step.turnedOff ? undefined : KIND[step.status])]),
       step.note && caption(step.note),
       step.place === 'harness' && step.instructions && caption(step.instructions),
-      step.place === 'harness' && step.completedWhen && caption(step.completedWhen, { dim: true }),
+      step.place === 'harness' && step.completedWhen && caption(step.completedWhen),
       buttons([
         open && button(`tutorial-${step.key}-open`, 'Open in Command Center', press('open_command_center'), { primary: lead, plain: !lead, available: !busy }),
         ask && button(`tutorial-${step.key}-ask`, 'Ask Claude', () => actions.askOnboarding(step.key), { primary: lead, plain: !lead, available: !busy }),
