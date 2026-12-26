@@ -45,6 +45,8 @@ test('setup keeps progress beside disabled controls across native pane remounts'
   on('session.version', () => ({value:{version:'2.1.299'}}));
   on('session.start', ($, e) => ({cwd:e.cwd}));
   on('command.register', () => ({value:{command:'ms'}}));
+  // Startup registers the read-only onboarding tool before the pane is ready.
+  on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
   let setups = 0;
   on('process.spawn', async function* ($, e, next) {
     // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
@@ -123,6 +125,8 @@ test('Desktop pane renders native controls and dispatches a confirmed structured
   on('session.start', ($, e) => ({ cwd: e.cwd }));
   on('ui.open', () => ({ value: undefined }));
   on('command.register', () => ({ value: { command: 'ms' } }));
+  // Startup registers the read-only onboarding tool before the pane is ready.
+  on('tool.register', ($, e) => ({ value: { tool: `mcp__mainsequence__${e.name}` } }));
   on('process.spawn', async function* ($, e, next) {
     // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
     if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
@@ -171,6 +175,8 @@ test('Desktop cancellation closes a waiting native process stream without waitin
   on('session.start', ($, e) => ({ cwd: e.cwd }));
   on('ui.open', () => ({ value: undefined }));
   on('command.register', () => ({ value: { command: 'ms' } }));
+  // Startup registers the read-only onboarding tool before the pane is ready.
+  on('tool.register', ($, e) => ({ value: { tool: `mcp__mainsequence__${e.name}` } }));
   on('process.spawn', async function* ($, e, next) {
     // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
     if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
@@ -213,6 +219,8 @@ test('MainSequence login uses shared auth while native Claude credentials remain
   on('session.end', () => ({}));
   on('ui.open', () => ({ value: undefined }));
   on('command.register', () => ({ value: { command: 'ms' } }));
+  // Startup registers the read-only onboarding tool before the pane is ready.
+  on('tool.register', ($, e) => ({ value: { tool: `mcp__mainsequence__${e.name}` } }));
   on('process.spawn', async function* ($, e) {
     // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
     if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
@@ -349,6 +357,8 @@ test('Ontology native startup adds both distinct repositories with exact saved p
   on('session.cwd',()=>({value:root}));on('session.id',()=>({value:'ontology-membership-test'}));
   on('session.version',()=>({value:{version:'2.1.295'}}));on('session.start',($,e)=>({cwd:e.cwd}));
   on('ui.open',()=>({value:undefined}));on('command.register',()=>({value:{command:'ms'}}));
+  // Startup registers the read-only onboarding tool before the pane is ready.
+  on('tool.register',($,e)=>({value:{tool:`mcp__mainsequence__${e.name}`}}));
   const added=[];
   on('command.run',{command:'add-dir'},($,e)=>{added.push(e.args);return {text:`Added ${e.args} as a working directory for this session`};});
   on('process.spawn',async function*($,e){
@@ -423,6 +433,8 @@ test('the header offers a published plugin update and runs Claude’s updater on
   on('session.version', () => ({value:{version:'2.1.299'}}));
   on('session.start', ($, e) => ({cwd:e.cwd}));
   on('command.register', () => ({value:{command:'ms'}}));
+  // Startup registers the read-only onboarding tool before the pane is ready.
+  on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
   const actions: string[] = [];
   on('process.spawn', async function* ($, e) {
     // Devtools' launcher gets Node.js ready once per session; workers then start on the Node it prints.
@@ -509,6 +521,8 @@ test('a login ending within a day is warned above the composer and in the pane, 
   on('session.version', () => ({value:{version:'2.1.299'}}));
   on('session.start', ($, e) => ({cwd:e.cwd}));
   on('command.register', () => ({value:{command:'ms'}}));
+  // Startup registers the read-only onboarding tool before the pane is ready.
+  on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
   const notices: string[] = [];
   on('ui.notify', ($, e) => { notices.push(e.text); return {value:{isSent:false,reason:'no-surface'}}; });
   on('ui.toast', ($, e) => { notices.push(e.text); return {value:undefined}; });
@@ -555,6 +569,8 @@ test('a sign-in waiting for the browser offers its link to copy and says when ma
   on('session.version', () => ({value:{version:'2.1.299'}}));
   on('session.start', ($, e) => ({cwd:e.cwd}));
   on('command.register', () => ({value:{command:'ms'}}));
+  // Startup registers the read-only onboarding tool before the pane is ready.
+  on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
   on('ui.notify', () => ({value:{isSent:false,reason:'no-surface'}}));
   const toasts: string[] = [], copies: Array<{ text: string; surface?: string }> = [];
   on('ui.toast', ($, e) => { toasts.push(e.text); return {value:undefined}; });
@@ -604,6 +620,8 @@ test('a browser with Local Network turned off is named in the pane and the band,
   on('session.version', () => ({value:{version:'2.1.299'}}));
   on('session.start', ($, e) => ({cwd:e.cwd}));
   on('command.register', () => ({value:{command:'ms'}}));
+  // Startup registers the read-only onboarding tool before the pane is ready.
+  on('tool.register', ($, e) => ({value:{tool:`mcp__mainsequence__${e.name}`}}));
   on('ui.notify', () => ({value:{isSent:false,reason:'no-surface'}}));
   on('ui.render', { component: 'AbovePrompt' }, ($, e) => { const { Text } = $.ui.resolve(e); return Text({ children: ['Existing composer band'] }); });
   const url = 'http://dev-backend.test:8000/auth/cli/authorize/?client_id=mainsequence-claude-desktop-plugin&state=fixture-state';
