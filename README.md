@@ -109,8 +109,8 @@ section and Activity are the same in every session, whichever project it is in. 
   and **Update SDK** when one is available; and the last three operations of every session.
 - **Tutorials.** The platform's tutorials, open at the step you are on: where it is done, what
   it unlocks, **Open in Command Center** and the step's own actions. A step done here in Claude
-  says what to do and what completes it, and **Ask Claude** puts that request in Claude's input
-  for you to send. The other tutorials are folded under their done counts.
+  shows the platform's note and what completes it, and **Ask Claude** puts a request to continue
+  the tutorial in the step's repository up to that step in Claude's input for you to send. The other tutorials are folded under their done counts.
 - **The "?" beside MainSequence.** As in Command Center, it opens the step you are on in a card
   above the composer, in every session and with the pane closed. Arrows page through its
   tutorial, **All tutorials** opens the section, and **Minimize** folds the card into the "?",

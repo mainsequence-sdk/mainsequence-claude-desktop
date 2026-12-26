@@ -32,7 +32,7 @@ const bullets = (p, items) => (Array.isArray(items) ? items : []).filter(Boolean
 function stepButtons(p, state, actions, step, lead, prefix = 'tutorial') {
   const busy = !!state.onboardingBusy || state.onboardingLoading, press = action => () => actions.onboarding(step.key, action);
   const open = step.place === 'command_center' && String(state.fields.commandCenterUrl || '').trim();
-  const ask = step.place === 'harness' && !settledStep(step) && step.instructions;
+  const ask = step.place === 'harness' && !settledStep(step);
   return [
     open && p.button(`${prefix}-${step.key}-open`, 'Open in Command Center', press('open_command_center'), { primary: lead, plain: !lead, available: !busy }),
     ask && p.button(`${prefix}-${step.key}-ask`, 'Ask Claude', () => actions.askOnboarding(step.key), { primary: lead, plain: !lead, available: !busy }),
@@ -42,11 +42,9 @@ function stepButtons(p, state, actions, step, lead, prefix = 'tutorial') {
     }),
   ].filter(Boolean);
 }
-/** What to do on a step. One done here in Claude shows the platform's instructions: its note sends the person to the
- * code assistant, which is where they already are. */
-const stepWords = (p, step) => step.place === 'harness' && step.instructions
-  ? [p.text(step.instructions, { wrap: 'wrap' }), step.completedWhen && p.caption(step.completedWhen)]
-  : [step.note && p.caption(step.note), step.place === 'harness' && step.completedWhen && p.caption(step.completedWhen)];
+/** What to do on a step: the platform's note and, on one done here in Claude, what completes it. How to do that step is
+ * the tutorial in its repository, which Claude reads there. */
+const stepWords = (p, step) => [step.note && p.caption(step.note), step.place === 'harness' && step.completedWhen && p.caption(step.completedWhen)];
 const placeText = step => step.placeLabel && (step.place === 'harness' ? step.placeLabel : `↗ ${step.placeLabel}`);
 
 /**
@@ -54,9 +52,10 @@ const placeText = step => step.placeLabel && (step.place === 'harness' ? step.pl
  * the step the person is on. The tutorial of the current step (the first neither done nor turned off) shows its steps,
  * one line each, with the current one open: "Step N of M" of that tutorial, where it is done, its words, what it
  * unlocks, its repository, its status and the person's buttons; the tutorial's introduction stands above its first step.
- * A step done here in the code assistant says what to do and what completes it, in the platform's words, with Ask
- * Claude, which drafts that request in Claude's input for the person to send. The other tutorials stay folded under
- * their done counts, and any other step opens on a press, so a done step can be redone and a turned-off one turned on.
+ * A step done here in the code assistant shows the platform's note and what completes it, with Ask Claude, which drafts
+ * a request to continue the tutorial in the step's repository up to that step in Claude's input for the person to send.
+ * The other tutorials stay folded under their done counts, and any other step opens on a press, so a done step can be
+ * redone and a turned-off one turned on.
  * Every title, status, place and action is the platform's, or its own key made readable: the section has no words of
  * its own for them. Steps this version cannot read are named, never passed over. A read that failed says why at the
  * top, above the checklist last read if there is one, with Check again.

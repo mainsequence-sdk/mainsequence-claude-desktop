@@ -2910,8 +2910,9 @@ test('Tutorials shows every tutorial the platform sends, open at the step the pe
   let tree = await f.pane(); const text = JSON.stringify(tree);
   assert.match(text, /4 of 6 done.*1\. Platform setup · 2 of 2 done.*2\. Projects · 1 of 1 done.*3\. Own project.*1 of 3 done.*✓ Push tutorial repository.*Step 2 of 3.*Run migration job.*example-tutorial.*"Todo".*○ A future step/s);
   assert.doesNotMatch(text, /Command center|Harness/i);
-  // Done here, so it leads with its first action and offers no link; the settled tutorials are folded.
-  assert.equal(f.find(tree, 'tutorial-run_migration_job-mark_done').props.variant, 'primary');
+  // Done here, so it leads with Ask Claude and offers no link; the settled tutorials are folded.
+  assert.equal(f.find(tree, 'tutorial-run_migration_job-ask').props.variant, 'primary');
+  assert.notEqual(f.find(tree, 'tutorial-run_migration_job-mark_done').props.variant, 'primary');
   assert.equal(f.find(tree, 'tutorial-run_migration_job-open'), undefined);
   assert.equal(f.find(tree, 'tutorial-show-connect_cloud'), undefined);
   // A folded tutorial unfolds, and a turned-off step can be turned on from there.
@@ -2929,24 +2930,35 @@ test('Tutorials shows every tutorial the platform sends, open at the step the pe
   assert.match(JSON.stringify(await f.pane()), /1 more step needs a newer MainSequence plugin/);
 });
 
-test('a step done here says what to do and what completes it, and Ask Claude drafts that in Claude’s input', async () => {
-  const steps = [{ key: 'run_migration_job', scope: 'user', place: 'harness', tutorial: 'own_project', status: 'todo', turned_off: false, completed_at: null, completed_how: null,
-    answer: null, repository_name: 'example-tutorial', repository_uid: 'repo-uid', title: 'Run the migration job', note: 'Do this in your code assistant, not here.',
-    instructions: 'Push example-tutorial and follow its migration job.', completed_when: 'Done when its migration job succeeded.' }];
+test('a step done here shows its note and what completes it, and Ask Claude drafts continuing its repository’s tutorial up to it', async () => {
+  const note = 'Done in your code assistant, as you follow the tutorial in example-tutorial.';
+  let steps = [{ key: 'run_migration_job', scope: 'user', place: 'harness', tutorial: 'own_project', status: 'todo', turned_off: false, completed_at: null, completed_how: null,
+    answer: null, repository_name: 'example-tutorial', repository_uid: 'repo-uid', title: 'Run the migration job', note, completed_when: 'Done when its migration job succeeded.' }];
   const read = () => { const checklist = devtools.parseOnboardingChecklist({ steps }); return { ...success('onboarding', checklist), summary: devtools.onboardingSummary(checklist) }; };
   const { register } = await load(); const f = onboardingFixture({ onboarding: read }); register(f.on);
   await f.emit('session.start', { surface: 'desktop' }); for (const timer of f.timers.filter(t => t.ms === 0)) timer.callback(); await flush();
   await f.press('tab-Tutorials'); await flush();
   const tree = await f.pane();
-  assert.match(JSON.stringify(tree), /Run the migration job.*Push example-tutorial and follow its migration job\..*Done when its migration job succeeded\./s);
-  assert.doesNotMatch(JSON.stringify(tree), /not here/, 'the note sends the person to where they already are');
+  assert.match(JSON.stringify(tree), /Run the migration job.*Done in your code assistant, as you follow the tutorial in example-tutorial\..*Done when its migration job succeeded\./s);
   // Asking is what the step needs, so it leads; marking it done by hand follows.
   assert.equal(f.find(tree, 'tutorial-run_migration_job-ask').props.variant, 'primary');
   assert.notEqual(f.find(tree, 'tutorial-run_migration_job-mark_done').props.variant, 'primary');
   await f.press('tutorial-run_migration_job-ask'); await flush();
-  assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled),
-    [{ text: 'Push example-tutorial and follow its migration job. Done when its migration job succeeded.', mode: 'replace' }]);
+  const request = 'Continue the MainSequence tutorial in example-tutorial up to the step “Run the migration job”. Done when its migration job succeeded.';
+  assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled), [{ text: request, mode: 'replace' }]);
   assert.deepEqual(sent(f, 'onboarding-step'), [], 'asking changes no step');
+  // Words an older platform sent as instructions change nothing: the step and its request read the same.
+  steps = [{ ...steps[0], instructions: 'Push example-tutorial and follow its migration job.' }];
+  f.draft = ''; await f.press('tutorial-refresh'); await flush();
+  assert.doesNotMatch(JSON.stringify(await f.pane()), /Push example-tutorial/);
+  await f.press('tutorial-run_migration_job-ask'); await flush();
+  assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled.text), [request, request]);
+  // A done or turned-off step has nothing to ask.
+  steps = [{ ...steps[0], status: 'done' }]; await f.press('tutorial-refresh'); await flush();
+  await f.press('toggle-tutorial-own_project'); await f.press('tutorial-show-run_migration_job'); await flush();
+  assert.ok(f.find(await f.pane(), 'tutorial-run_migration_job-redo')); assert.equal(f.find(await f.pane(), 'tutorial-run_migration_job-ask'), undefined);
+  steps = [{ ...steps[0], status: 'todo', turned_off: true }]; await f.press('tutorial-refresh'); await flush();
+  assert.ok(f.find(await f.pane(), 'tutorial-run_migration_job-turn_on')); assert.equal(f.find(await f.pane(), 'tutorial-run_migration_job-ask'), undefined);
 });
 
 test('the checklist offers no Command Center link without its URL, and a person without an Organization has no card', async () => {
@@ -2994,7 +3006,7 @@ test('a failed read says why in the card, with Check again, above the step last 
 
 const cardSteps = ({ done = [] } = {}) => ['create_repository', 'run_migration_job', 'run_market_job'].map((key, index) => ({ key, scope: 'user', place: index ? 'harness' : 'command_center', tutorial: 'own_project',
   status: done.includes(key) ? 'done' : 'todo', turned_off: false, completed_at: null, completed_how: null, answer: null, title: `Title of ${key}`, description: `About ${key}`, note: `Note on ${key}`,
-  ...(index ? { instructions: `How to ${key}.`, completed_when: `Done when ${key}.` } : {}) }));
+  ...(index ? { repository_name: 'example-tutorial', completed_when: `Done when ${key}.` } : {}) }));
 const cardRead = (action, options) => { const checklist = devtools.parseOnboardingChecklist({ steps: cardSteps(options) }); return { ...success(action, checklist), summary: devtools.onboardingSummary(checklist) }; };
 async function cardSession({ stores, hostSessionId, answer }) {
   const { register } = await load();
@@ -3012,8 +3024,7 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
   const f = await cardSession({ stores, answer: action => cardRead(action, { done }) });
   assert.equal(f.calls.some(call => call.pane), false, 'the pane is closed');
   let band = await f.band();
-  assert.match(JSON.stringify(band), /\? 1\. Own project · Step 2 of 3.*Title of run_migration_job.*About run_migration_job.*How to run_migration_job\..*Done when run_migration_job\./s);
-  assert.doesNotMatch(JSON.stringify(band), /Note on run_migration_job/);
+  assert.match(JSON.stringify(band), /\? 1\. Own project · Step 2 of 3.*Title of run_migration_job.*About run_migration_job.*Note on run_migration_job.*Done when run_migration_job\./s);
   assert.equal(f.find(await f.footer(), 'mainsequence-tutorial').props.label, '?'); assert.equal(f.find(await f.footer(), 'mainsequence-tutorial').props.variant, 'primary');
   // The arrows page through the tutorial; its first step has none before it.
   await f.pressIn(band, 'tutorial-card-previous'); band = await f.band();
@@ -3021,7 +3032,7 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
   assert.equal(f.find(band, 'tutorial-card-create_repository-ask'), undefined, 'a step done elsewhere is not Claude’s to do');
   await f.pressIn(band, 'tutorial-card-next'); band = await f.band();
   await f.pressIn(band, 'tutorial-card-run_migration_job-ask');
-  assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled.text), ['How to run_migration_job. Done when run_migration_job.']);
+  assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled.text), ['Continue the MainSequence tutorial in example-tutorial up to the step “Title of run_migration_job”. Done when run_migration_job.']);
   // A survey has the band to itself.
   assert.equal(f.find(await f.band({ hasSurvey: true }), 'mainsequence-tutorial-card'), undefined);
   await f.pressIn(band, 'tutorial-card-minimize');
@@ -3048,16 +3059,16 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
 });
 
 test('Claude plans or does only the steps the platform places in the code assistant', async () => {
-  // Even with instructions, a Command Center step is the person's.
+  // Even with what completes it, a Command Center step is the person's.
   const steps = place => [{ key: 'connect_cloud', scope: 'user', place, tutorial: 'platform_setup', status: 'todo', turned_off: false, completed_at: null, completed_how: null, answer: null,
-    title: 'Connect your cloud', instructions: 'Create the role.', completed_when: 'Done when connected.' }];
+    title: 'Connect your cloud', completed_when: 'Done when connected.' }];
   for (const [place, here] of [['command_center', false], ['harness', true]]) {
     const read = action => { const checklist = devtools.parseOnboardingChecklist({ steps: steps(place) }); return { ...success(action, checklist), summary: devtools.onboardingSummary(checklist) }; };
     const f = await cardSession({ stores: new Map(), answer: read }), band = await f.band();
     assert.match(JSON.stringify(band), /Connect your cloud/); assert.equal(!!f.find(band, 'tutorial-card-connect_cloud-ask'), here);
-    assert.equal(/Create the role|Done when connected/.test(JSON.stringify(band)), here);
+    assert.equal(/Done when connected/.test(JSON.stringify(band)), here);
     const body = JSON.parse((await f.emit('tool.call', { tool: 'mcp__mainsequence__ms_onboarding', tool_use_id: 'o1' })).result[0].text);
-    assert.equal(/do not plan it or do it/.test(body.summary), !here); assert.equal(/Create the role/.test(body.summary), here);
+    assert.equal(/do not plan it or do it/.test(body.summary), !here); assert.equal(/Done when connected/.test(body.summary), here);
     assert.equal(f.calls.some(call => call.filled), false);
   }
 });
@@ -3086,6 +3097,8 @@ test('ms_onboarding gives the model the checklist to read and nothing to change'
   const body = JSON.parse(answer.result[0].text);
   assert.match(body.summary, /1 of 2 onboarding steps done\. Next: step 2, Connect cloud \(Command center\)\..*not done here in Claude: do not plan it or do it/);
   assert.match(spec.description, /Plan or do a step only when its place is harness/);
+  assert.match(spec.description, /following the tutorial and guidance in the step's repository \(repositoryName; its AGENTS\.md\) until what completedWhen says, and never make up steps the repository does not have/);
+  assert.doesNotMatch(spec.description, /instructions/);
   assert.deepEqual(body.data.steps.map(step => [step.key, step.placeLabel]), [['connect_code_assistant', 'Command center'], ['connect_cloud', 'Command center']]);
   assert.equal(sent(f, 'onboarding-step').length, 0);
   const signedOut = fixture({ respond: domain => success(domain.request.action, domain.request.action === 'auth-status' ? { authenticated: false } : {}) });
