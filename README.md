@@ -110,8 +110,10 @@ section and Activity are the same in every session, whichever project it is in. 
 - **Tutorials.** The platform's tutorials, open at the step you are on: where it is done, what
   it unlocks, **Open in Command Center** and the step's own actions. A step done here in Claude
   shows the platform's note and what completes it, and **Ask Claude** puts a request in Claude's
-  input for you to send: set up the step's repository on this computer if it is not there yet,
-  then continue its tutorial up to that step. The other tutorials are folded under their done counts.
+  input for you to send: continue the tutorial in the step's repository up to that step. The step
+  that sets your repository up on this computer has **Set up locally** instead: it shows what is
+  there and what is missing, clones and connects the repository once you confirm, and marks the
+  step done by itself when every check passes. The other tutorials are folded under their done counts.
 - **The "?" beside MainSequence.** As in Command Center, it opens the step you are on in a card
   above the composer, in every session and with the pane closed. Arrows page through its
   tutorial, **All tutorials** opens the section, and **Minimize** folds the card into the "?",

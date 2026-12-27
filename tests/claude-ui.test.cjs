@@ -2944,8 +2944,7 @@ test('a step done here shows its note and what completes it, and Ask Claude draf
   assert.equal(f.find(tree, 'tutorial-run_migration_job-ask').props.variant, 'primary');
   assert.notEqual(f.find(tree, 'tutorial-run_migration_job-mark_done').props.variant, 'primary');
   await f.press('tutorial-run_migration_job-ask'); await flush();
-  const request = 'If example-tutorial is not set up on this computer yet, set it up first with `mainsequence code-repository set-up-locally repo-uid`. '
-    + 'Continue the MainSequence tutorial in example-tutorial up to the step “Run the migration job”. Done when its migration job succeeded.';
+  const request = 'Continue the MainSequence tutorial in example-tutorial up to the step “Run the migration job”. Done when its migration job succeeded.';
   assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled), [{ text: request, mode: 'replace' }]);
   assert.deepEqual(sent(f, 'onboarding-step'), [], 'asking changes no step');
   // Words an older platform sent as instructions change nothing: the step and its request read the same.
@@ -3035,7 +3034,6 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
   assert.equal(f.find(band, 'tutorial-card-create_repository-ask'), undefined, 'a step done elsewhere is not Claude’s to do');
   await f.pressIn(band, 'tutorial-card-next'); band = await f.band();
   await f.pressIn(band, 'tutorial-card-run_migration_job-ask');
-  // A repository without a UID has nothing to set up yet: the request goes straight to its tutorial.
   assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled.text), ['Continue the MainSequence tutorial in example-tutorial up to the step “Title of run_migration_job”. Done when run_migration_job.']);
   // A survey has the band to itself.
   assert.equal(f.find(await f.band({ hasSurvey: true }), 'mainsequence-tutorial-card'), undefined);
@@ -3060,6 +3058,72 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
   await f.pressIn(await f.band(), 'tutorial-card-run_market_job-mark_done');
   assert.equal(f.find(await f.band(), 'mainsequence-tutorial-card'), undefined);
   const mark = f.find(await f.footer(), 'mainsequence-tutorial'); assert.equal(mark.props.label, '?'); assert.equal(mark.props.variant, undefined);
+});
+
+test('Set up locally on the step only this computer shows: it asks, sets up, checks, and the step is done by itself', async () => {
+  const repositoryUid = 'repo-uid', destination = '/work/org/projects/example-tutorial-repo-uid';
+  let done = [], found = 'missing', setup = () => success('setup', { root: destination }), sentChecks = [];
+  const checklist = () => { const list = devtools.parseOnboardingChecklist({ steps: cardSteps({ done: ['create_repository', ...done] }) });
+    list.steps = list.steps.map(step => ({ ...step, localCheck: step.key === 'run_migration_job' ? 'repository_setup' : null })); return list; };
+  const items = (...values) => ['Repository on Main Sequence', 'Copy on this computer', 'Copy connected to Main Sequence'].map((label, index) => ({ key: ['repository', 'copy', 'connection'][index], label, done: values[index] === true, detail: typeof values[index] === 'string' ? values[index] : null }));
+  const answers = { missing: () => ({ items: items('It is not in your organization yet.'), repositoryUid: null, setup: null }),
+    ready: () => ({ items: items(true), setup: { branch: 'main', destination } }),
+    unconnected: () => ({ items: items(true, true, 'No address yet.'), root: destination, setup: null, connect: true }),
+    here: () => ({ items: items(true, true, true), root: destination, setup: null, passed: true }) };
+  const stores = new Map([['settings', { baseDir: '/work' }]]), { register } = await load();
+  const f = fixture({ stores, respond: ({ request }) => {
+    const { action } = request;
+    if (action === 'auth-status') return success(action, { authenticated: true, username: 'fixture-user' });
+    if (action === 'onboarding') return success(action, checklist());
+    if (action === 'onboarding-step') { if (request.stepAction === 'redo') done = []; return success(action, checklist()); }
+    if (action === 'setup') return setup();
+    if (action === 'env-cleanup') { found = 'here'; return success(action, {}); }
+    if (action !== 'onboarding-check') return success(action, {});
+    sentChecks.push(request);
+    if (done.length) return success(action, { checklist: checklist(), check: null });
+    const marked = found === 'here' && request.mark; if (marked) done = ['run_migration_job'];
+    return success(action, { checklist: checklist(), check: { stepKey: 'run_migration_job', passed: false, marked, repositoryUid, repositoryName: 'example-tutorial', root: null, setup: null, connect: false, ...answers[found]() } });
+  } });
+  register(f.on); await f.emit('session.start', { surface: 'desktop' }); await f.fire(0); await flush();
+  const band = async () => { const tree = await f.emit('ui.render', { component: 'AbovePrompt', surface: 'desktop', props: {} }); await flush(); return tree; };
+  const press = async key => { const button = f.find(await band(), key); assert.ok(button, `Missing ${key}`); assert.notEqual(button.props.disabled, true, key); button.props.onPress(); await flush(); await flush(); };
+  const setupKey = 'tutorial-card-run_migration_job-setup', settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
+  await settle();
+  // Checked as the card shows, for the signed-in account and the person's folder.
+  assert.deepEqual([sentChecks[0].stepKey, sentChecks[0].baseDir, sentChecks[0].expectedAccount, sentChecks[0].mark], ['run_migration_job', '/work', 'fixture-user', true]);
+  let tree = await band();
+  assert.match(JSON.stringify(tree), /○ Repository on Main Sequence · It is not in your organization yet\..*○ Copy on this computer/s);
+  assert.equal(f.find(tree, setupKey), undefined, 'nothing to set up before the repository exists');
+  assert.equal(f.find(tree, 'tutorial-card-run_migration_job-ask'), undefined, 'the card does this step, not Claude');
+  assert.ok(f.find(tree, 'tutorial-card-run_migration_job-mark_done'), 'the platform’s own actions stay');
+  // The repository was created: Check again offers its setup, which says what it does before doing it.
+  found = 'ready'; await press('tutorial-card-run_migration_job-check'); await settle();
+  assert.equal(f.find(await band(), setupKey).props.variant, 'primary');
+  await press(setupKey);
+  assert.match(JSON.stringify(await band()), /Clone branch main of example-tutorial into \/work\/org\/projects\/example-tutorial-repo-uid and connect it to Main Sequence\./);
+  assert.deepEqual(sent(f, 'setup'), [], 'nothing before the person confirms');
+  await press('tutorial-card-cancel'); assert.ok(f.find(await band(), setupKey)); assert.deepEqual(sent(f, 'setup'), []);
+  // A setup that fails says why, and the step stays.
+  setup = () => ({ schemaVersion: 1, action: 'setup', status: 'failure', summary: 'The project command failed (exit 128).', error: { code: 'PROCESS_FAILED', message: 'The project command failed (exit 128).' } });
+  await press(setupKey); await press('tutorial-card-confirm'); await settle();
+  assert.match(JSON.stringify(await band()), /The project command failed \(exit 128\)\./); assert.deepEqual(sent(f, 'onboarding-step'), []);
+  // It works: devtools checks it and the card moves to the next step without a press.
+  setup = () => { found = 'here'; return success('setup', { root: destination }); };
+  await press(setupKey); await press('tutorial-card-confirm'); await settle();
+  assert.deepEqual(sent(f, 'setup').at(-1), { action: 'setup', backend: 'https://api.main-sequence.app', repositoryUid, branch: 'main', baseDir: '/work' });
+  tree = JSON.stringify(await band());
+  assert.match(tree, /Title of run_market_job/); assert.doesNotMatch(tree, /exit 128|Copy on this computer/);
+  assert.ok(f.calls.some(call => call.toast === '“Title of run_migration_job” is done.')); assert.deepEqual(sent(f, 'onboarding-step'), [], 'devtools marked it');
+  // Redo stands: the step is checked, and not marked again until the person asks.
+  await press('tutorial-card-previous'); await press('tutorial-card-run_migration_job-redo'); await settle();
+  assert.equal(sentChecks.at(-1).mark, false); assert.match(JSON.stringify(await band()), /✓ Copy connected to Main Sequence/);
+  found = 'unconnected'; await press('tutorial-card-run_migration_job-check'); await settle();
+  assert.equal(sentChecks.at(-1).mark, true);
+  // A copy that only lacks the address is connected, not cloned again.
+  await press(setupKey); assert.match(JSON.stringify(await band()), /Write your Main Sequence address to the \.env file in/);
+  await press('tutorial-card-confirm'); await settle();
+  assert.deepEqual(sent(f, 'env-cleanup'), [{ action: 'env-cleanup', backend: 'https://api.main-sequence.app', root: destination }]);
+  assert.match(JSON.stringify(await band()), /Title of run_market_job/);
 });
 
 test('Claude plans or does only the steps the platform places in the code assistant', async () => {
@@ -3101,7 +3165,8 @@ test('ms_onboarding gives the model the checklist to read and nothing to change'
   const body = JSON.parse(answer.result[0].text);
   assert.match(body.summary, /1 of 2 onboarding steps done\. Next: step 2, Connect cloud \(Command center\)\..*not done here in Claude: do not plan it or do it/);
   assert.match(spec.description, /Plan or do a step only when its place is harness/);
-  assert.match(spec.description, /If it is not set up on this computer yet, first set it up with `mainsequence code-repository set-up-locally <repositoryUid>`, which leaves it connected to MainSequence\./);
+  assert.match(spec.description, /If it is not set up on this computer yet, ask the person to set it up from MainSequence first: do not clone it yourself\./);
+  assert.doesNotMatch(spec.description, /set-up-locally/, 'no command the person may not have');
   assert.match(spec.description, /follow the tutorial and guidance in that repository \(its AGENTS\.md\) until what completedWhen says, and never make up steps the repository does not have/);
   // The model has no tool to mark a step: the person does it in the pane.
   assert.match(spec.description, /when completedWhen says the step is marked done, check that the rest of it holds, then ask the person to mark it done in the MainSequence pane/);
