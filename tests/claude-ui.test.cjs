@@ -3012,12 +3012,13 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
   const f = await cardSession({ stores, answer: action => cardRead(action, { done }) });
   assert.equal(f.calls.some(call => call.pane), false, 'the pane is closed');
   let band = await f.band();
-  assert.match(JSON.stringify(band), /\? 1\. Own project · Step 2 of 3.*Title of run_migration_job.*About run_migration_job.*How to run_migration_job\..*Done when run_migration_job\./s);
-  assert.doesNotMatch(JSON.stringify(band), /Note on run_migration_job/);
+  assert.match(JSON.stringify(band), /Title of run_migration_job.*About run_migration_job.*How to run_migration_job\..*Done when run_migration_job\./s);
+  // The card starts with the step itself: no line above it with a "?", the tutorial or the step's number.
+  assert.doesNotMatch(JSON.stringify(band), /\?|Own project|Step \d of|Note on run_migration_job/);
   assert.equal(f.find(await f.footer(), 'mainsequence-tutorial').props.label, '?'); assert.equal(f.find(await f.footer(), 'mainsequence-tutorial').props.variant, 'primary');
   // The arrows page through the tutorial; its first step has none before it.
   await f.pressIn(band, 'tutorial-card-previous'); band = await f.band();
-  assert.match(JSON.stringify(band), /Step 1 of 3.*Title of create_repository.*Note on create_repository/s); assert.equal(f.find(band, 'tutorial-card-previous').props.disabled, true);
+  assert.match(JSON.stringify(band), /Title of create_repository.*Note on create_repository/s); assert.equal(f.find(band, 'tutorial-card-previous').props.disabled, true);
   assert.equal(f.find(band, 'tutorial-card-create_repository-ask'), undefined, 'a step done elsewhere is not Claude’s to do');
   await f.pressIn(band, 'tutorial-card-next'); band = await f.band();
   await f.pressIn(band, 'tutorial-card-run_migration_job-ask');
@@ -3039,7 +3040,7 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
   done = ['create_repository', 'run_migration_job']; f.now += 60_000;
   const reads = sent(f, 'onboarding').length; await f.band({ isWorking: true }); assert.equal(sent(f, 'onboarding').length, reads);
   await f.band({ isWorking: false }); assert.equal(sent(f, 'onboarding').length, reads + 1);
-  assert.match(JSON.stringify(await f.band()), /Step 3 of 3.*Title of run_market_job/s); assert.equal(sent(f, 'onboarding').length, reads + 1);
+  assert.match(JSON.stringify(await f.band()), /Title of run_market_job/s); assert.equal(sent(f, 'onboarding').length, reads + 1);
   // Every step settled: the card goes and a quiet "?" opens the section.
   done = ['create_repository', 'run_migration_job', 'run_market_job'];
   await f.pressIn(await f.band(), 'tutorial-card-run_market_job-mark_done');

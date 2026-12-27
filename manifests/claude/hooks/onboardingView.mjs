@@ -122,14 +122,14 @@ export function renderTutorialCard(p, state, actions, account) {
   if (!current || state.tutorialMinimized) return null;
   const { Box, column, inline, title, caption, button } = p;
   const step = checklist.steps.find(item => item.key === state.tutorialStep) || current;
-  const { tutorial, keys, index, position } = placeOf(checklist, step), to = offset => keys[index + offset] || '';
+  const { keys, index } = placeOf(checklist, step), to = offset => keys[index + offset] || '';
   return Box({ key: 'mainsequence-tutorial-card', flexDirection: 'column', gap: 1, paddingX: 1, paddingY: 1, borderStyle: 'round', borderDimColor: true, children: [
     Box({ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, children: [
-      caption(['?', [tutorial && tutorialName(tutorial), position, placeText(step), step !== current && step.label].filter(Boolean).join(' · ')].join(' '), { weight: 'semibold' }),
+      title(step.title),
       inline([keys.length > 1 && button('tutorial-card-previous', '‹', () => actions.tutorialStep(to(-1)), { plain: true, available: !!to(-1) }),
         keys.length > 1 && button('tutorial-card-next', '›', () => actions.tutorialStep(to(1)), { plain: true, available: !!to(1) }),
         button('tutorial-card-minimize', 'Minimize', actions.minimizeTutorial, { plain: true, dim: true })]) ] }),
-    column([title(step.title), step.description && caption(step.description)], { gap: 0 }),
+    step.description && caption(step.description),
     ...stepWords(p, step),
     Box({ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, children: [
       p.buttons(stepButtons(p, state, actions, step, true, 'tutorial-card')),
