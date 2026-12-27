@@ -1527,7 +1527,9 @@ const ONBOARDING_TOOL = 'ms_onboarding';
 const ONBOARDING_TOOL_SPEC = { name: ONBOARDING_TOOL, description: clean('MainSequence onboarding: read-only. The person\'s onboarding checklist, the same one Command Center\'s Tutorial shows: '
   + 'its tutorials, and every step in order with its tutorial, title, repository, whether it is done or turned off, and where it is done (place command_center for Command Center, or harness for a step done here in the code assistant). '
   + 'Plan or do a step only when its place is harness. Any other step is the person\'s, done where placeLabel says: name it and where it is done, and do not plan it, do it or work around it here, whatever tools you have. '
-  + 'Do a harness step by following the tutorial and guidance in the step\'s repository (repositoryName; its AGENTS.md) until what completedWhen says, and never make up steps the repository does not have. '
+  + 'Do a harness step in the step\'s repository (repositoryName, repositoryUid). If it is not set up on this computer yet, first set it up with `mainsequence code-repository set-up-locally <repositoryUid>`, which leaves it connected to MainSequence. '
+  + 'Then follow the tutorial and guidance in that repository (its AGENTS.md) until what completedWhen says, and never make up steps the repository does not have. '
+  + 'You cannot mark a step done: when completedWhen says the step is marked done, check that the rest of it holds, then ask the person to mark it done in the MainSequence pane. '
   + 'summary says how many are done and which step is next. The person marks, turns off, turns on or redoes a step in the MainSequence pane; never offer to do it for them.'),
   inputSchema: { type: 'object', properties: {}, additionalProperties: false } };
 const onboardingScope = state => ({ ...(state.fields.backend.trim() ? { backend: state.fields.backend.trim() } : {}), expectedAccount: signedInAccount(state) });
@@ -1610,8 +1612,11 @@ async function onboardingAction($, state, stepKey, action) {
     if (result.status !== 'success') { $.ui.toast(clean(result.summary)); if (!checklist) void loadOnboarding($, state).catch(() => {}); }
   } finally { state.onboardingBusy = ''; state.onboardingLoading = false; update($); }
 }
-/** The request Ask Claude drafts, the same for every step done here and built from its fields only: the plugin's own words. */
-const tutorialRequest = step => clean([`Continue the MainSequence tutorial${step.repositoryName ? ` in ${step.repositoryName}` : ''} up to the step “${step.title}”.`,
+/** The request Ask Claude drafts, the same for every step done here and built from its fields only: the plugin's own words.
+ * A repository not on this computer yet is set up first, so there is a tutorial to follow. */
+const tutorialRequest = step => clean([
+  step.repositoryName && step.repositoryUid && `If ${step.repositoryName} is not set up on this computer yet, set it up first with \`mainsequence code-repository set-up-locally ${step.repositoryUid}\`.`,
+  `Continue the MainSequence tutorial${step.repositoryName ? ` in ${step.repositoryName}` : ''} up to the step “${step.title}”.`,
   step.completedWhen].filter(Boolean).join(' '));
 /**
  * Ask Claude on a step done here: drafts a request to continue the tutorial in the step's repository up to that step,

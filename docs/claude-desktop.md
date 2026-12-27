@@ -122,10 +122,12 @@ shows the platform's note, which says it is done in your code assistant as you f
 in its repository, and what completes it. How to do it is that tutorial: the repository holds it
 together with the guidance Claude reads there (`AGENTS.md`). Every such step that is neither done
 nor turned off leads with **Ask Claude**: it puts one request, the same for every step and built
-only from the step's repository, title and what completes it, in Claude's input for you to read,
-change and send, such as "Continue the MainSequence tutorial in example-tutorial up to the step
-“Run the migration job”. Done when its migration job succeeded." It changes no step. A message you
-are already writing is kept. When the platform sends a step this version cannot read, the section
+only from the step's repository, its UID, title and what completes it, in Claude's input for you to
+read, change and send, such as "If example-tutorial is not set up on this computer yet, set it up
+first with `mainsequence code-repository set-up-locally 6f0c…`. Continue the MainSequence tutorial
+in example-tutorial up to the step “Run the migration job”. Done when its migration job
+succeeded." Before the repository has a UID, the request leaves out the setup. It changes no step.
+A message you are already writing is kept. When the platform sends a step this version cannot read, the section
 says that a newer plugin is needed.
 
 The **?** beside **MainSequence** in the session footer works as the one in Command Center. It
@@ -147,9 +149,13 @@ has no tutorials and no **?**.
 The model tool `ms_onboarding` is registered when the session starts. It reads the same
 checklist, with a summary of what is done and which step is next, and changes nothing:
 only the person changes a step, in the pane or on its card. For a step done here, the summary names its
-repository and UID and what completes the step. The tool tells Claude to do the step by following
-the tutorial and guidance in that repository (its `AGENTS.md`) until then, and never to make up
-steps the repository does not have. Claude plans or does a step only when the platform
+repository and UID and what completes the step. The tool tells Claude to do the step in that
+repository. When it is not set up on this computer yet, Claude sets it up first with
+`mainsequence code-repository set-up-locally <repositoryUid>`, which leaves it connected to
+MainSequence. Then Claude follows its tutorial and guidance (its `AGENTS.md`) until what completes
+the step holds, and never makes up steps the repository does not have. Claude has no tool to mark a step done: when what completes the step
+says it is marked done, as after a local setup the platform cannot see, Claude checks the rest,
+then asks you to mark it done in the pane or on its card. Claude plans or does a step only when the platform
 says it is done in the code assistant (`harness`). Any other step is yours, done where the platform
 says: **Ask Claude** is not offered for it, and the tool tells Claude to name it and leave it. It is
 denied while signed out.

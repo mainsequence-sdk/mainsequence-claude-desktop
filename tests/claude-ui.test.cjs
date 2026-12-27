@@ -2944,7 +2944,8 @@ test('a step done here shows its note and what completes it, and Ask Claude draf
   assert.equal(f.find(tree, 'tutorial-run_migration_job-ask').props.variant, 'primary');
   assert.notEqual(f.find(tree, 'tutorial-run_migration_job-mark_done').props.variant, 'primary');
   await f.press('tutorial-run_migration_job-ask'); await flush();
-  const request = 'Continue the MainSequence tutorial in example-tutorial up to the step “Run the migration job”. Done when its migration job succeeded.';
+  const request = 'If example-tutorial is not set up on this computer yet, set it up first with `mainsequence code-repository set-up-locally repo-uid`. '
+    + 'Continue the MainSequence tutorial in example-tutorial up to the step “Run the migration job”. Done when its migration job succeeded.';
   assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled), [{ text: request, mode: 'replace' }]);
   assert.deepEqual(sent(f, 'onboarding-step'), [], 'asking changes no step');
   // Words an older platform sent as instructions change nothing: the step and its request read the same.
@@ -3032,6 +3033,7 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
   assert.equal(f.find(band, 'tutorial-card-create_repository-ask'), undefined, 'a step done elsewhere is not Claude’s to do');
   await f.pressIn(band, 'tutorial-card-next'); band = await f.band();
   await f.pressIn(band, 'tutorial-card-run_migration_job-ask');
+  // A repository without a UID has nothing to set up yet: the request goes straight to its tutorial.
   assert.deepEqual(f.calls.filter(call => call.filled).map(call => call.filled.text), ['Continue the MainSequence tutorial in example-tutorial up to the step “Title of run_migration_job”. Done when run_migration_job.']);
   // A survey has the band to itself.
   assert.equal(f.find(await f.band({ hasSurvey: true }), 'mainsequence-tutorial-card'), undefined);
@@ -3097,7 +3099,10 @@ test('ms_onboarding gives the model the checklist to read and nothing to change'
   const body = JSON.parse(answer.result[0].text);
   assert.match(body.summary, /1 of 2 onboarding steps done\. Next: step 2, Connect cloud \(Command center\)\..*not done here in Claude: do not plan it or do it/);
   assert.match(spec.description, /Plan or do a step only when its place is harness/);
-  assert.match(spec.description, /following the tutorial and guidance in the step's repository \(repositoryName; its AGENTS\.md\) until what completedWhen says, and never make up steps the repository does not have/);
+  assert.match(spec.description, /If it is not set up on this computer yet, first set it up with `mainsequence code-repository set-up-locally <repositoryUid>`, which leaves it connected to MainSequence\./);
+  assert.match(spec.description, /follow the tutorial and guidance in that repository \(its AGENTS\.md\) until what completedWhen says, and never make up steps the repository does not have/);
+  // The model has no tool to mark a step: the person does it in the pane.
+  assert.match(spec.description, /when completedWhen says the step is marked done, check that the rest of it holds, then ask the person to mark it done in the MainSequence pane/);
   assert.doesNotMatch(spec.description, /instructions/);
   assert.deepEqual(body.data.steps.map(step => [step.key, step.placeLabel]), [['connect_code_assistant', 'Command center'], ['connect_cloud', 'Command center']]);
   assert.equal(sent(f, 'onboarding-step').length, 0);
