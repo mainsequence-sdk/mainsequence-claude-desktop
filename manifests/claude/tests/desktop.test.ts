@@ -98,7 +98,7 @@ test('Code lists the session folder as the repository it is a checkout of and of
     const data = q.action === 'repositories' ? [{uid:'repo-1',code_repository_name:'Pricing',code_repository_type:'python',branches:[{uid:'b-1',repository_branch:'main'}]},{uid:'repo-2',code_repository_name:'Ontology',branches:[{uid:'b-2',repository_branch:'main'}]}]
       : q.action === 'workspace-preferences' ? {backend:'https://fixture.example',baseDir:'/fixture/repos'}
       : q.action === 'workspace-profile' ? {organization:'acme'}
-      : q.action === 'local-repositories' ? {organizationRoot:'/fixture/repos/acme/projects',items:[]}
+      : q.action === 'local-repositories' ? {organizationRoot:'/fixture/repos/acme/code-repositories',items:[]}
       : q.action === 'identify-folder' ? {root:q.root,matched:q.root === '/fixture/elsewhere/pricing',repositoryUid:'repo-1',branch:'feature/x',registeredBranch:'main'} : {};
     yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Ready',data}})+'\n'};
     return {value:{code:0,signal:null}};
@@ -811,7 +811,7 @@ test('Set up locally on the card asks first, sets the repository up, and the ste
   on('session.version',()=>({value:{version:'2.1.295'}}));on('session.start',($,e)=>({cwd:e.cwd}));
   on('ui.open',()=>({value:undefined}));on('ui.toast',()=>({value:undefined}));
   on('command.register',()=>({value:{command:'ms'}}));on('tool.register',($,e)=>({value:{tool:`mcp__mainsequence__${e.name}`}}));
-  const requests=[]; let migrated=false,cloned=false;const destination='/fixture/user/mainsequence/org/projects/example-tutorial-repo-uid';
+  const requests=[]; let migrated=false,cloned=false;const destination='/fixture/user/mainsequence/org/code-repositories/example-tutorial-repo-uid';
   const label=key=>key[0].toUpperCase()+key.slice(1).replaceAll('_',' ');
   const checklist=()=>{
     const rows=[['connect_cloud','platform_setup','done'],['install_metatables','projects','done'],['push_tutorial_repository','own_project','done'],['run_migration_job','own_project',migrated?'done':'todo'],['run_market_job','own_project','todo']];

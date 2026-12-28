@@ -553,7 +553,7 @@ function checkoutFixture(stores, options = {}) {
       { uid: 'repo-2', code_repository_name: 'Ontology', branches: [{ uid: 'b-3', repository_branch: 'main' }] },
       { uid: 'repo-3', code_repository_name: 'Backend', branches: [{ uid: 'b-4', repository_branch: 'main' }] }]);
     if (action === 'workspace-profile') return success(action, { organization: 'acme' });
-    if (action === 'local-repositories') return success(action, { organizationRoot: '/repos/acme/projects', items: [] });
+    if (action === 'local-repositories') return success(action, { organizationRoot: '/repos/acme/code-repositories', items: [] });
     if (action === 'existing-folders') return success(action, { existing: q.paths.filter(folder => !(options.gone || []).includes(folder)) });
     if (action === 'identify-folder') {
       const uid = identities[q.root];
@@ -590,10 +590,10 @@ test('checkouts anywhere on disk are matched by Git identity: the session folder
   assert.equal(f.find(await f.pane(), 'setup-repository-repo-2').props.label, 'Clone');
   await f.press('setup-repository-repo-2'); tree = await f.pane();
   const page = JSON.stringify(tree);
-  assert.match(page, /No copy found in \/repos\/acme\/projects, in this session's folder or in folders you opened here\./);
+  assert.match(page, /No copy found in \/repos\/acme\/code-repositories, in this session's folder or in folders you opened here\./);
   assert.doesNotMatch(page, /not on this computer|Set up/);
   assert.equal(f.find(tree, 'setup').props.label, 'Clone');
-  assert.match(page, /\/repos\/acme\/projects\/ontology-repo-2/, 'the clone destination is the canonical folder');
+  assert.match(page, /\/repos\/acme\/code-repositories\/ontology-repo-2/, 'the clone destination is the canonical folder');
   f.pick('/elsewhere/ontology'); await f.press('code-use-folder');
   assert.equal(f.requests('pick-folder').at(-1).purpose, 'repository');
   tree = await f.pane();
@@ -633,7 +633,7 @@ test('Clone always targets the repository whose page is open, even after the ses
   await f.press('tab-Home'); await f.press('home-status');
   assert.equal(f.requests('status').at(-1).root, '/work/repo');
   await f.press('tab-Code'); await f.press('setup');
-  assert.match(f.find(await f.pane(), 'confirm-action') && JSON.stringify(await f.pane()), /Clone branch main into \/repos\/acme\/projects\/ontology-repo-2\./);
+  assert.match(f.find(await f.pane(), 'confirm-action') && JSON.stringify(await f.pane()), /Clone branch main into \/repos\/acme\/code-repositories\/ontology-repo-2\./);
   await f.press('confirm-action');
   const clone = f.requests('setup').at(-1);
   assert.equal(clone.repositoryUid, 'repo-2'); assert.equal(clone.branch, 'main'); assert.equal(clone.baseDir, '/repos');
@@ -3061,7 +3061,7 @@ test('the "?" opens the active tutorial step above the composer with the pane cl
 });
 
 test('Set up locally on the step only this computer shows: it asks, sets up, checks, and the step is done by itself', async () => {
-  const repositoryUid = 'repo-uid', destination = '/work/org/projects/example-tutorial-repo-uid';
+  const repositoryUid = 'repo-uid', destination = '/work/org/code-repositories/example-tutorial-repo-uid';
   let done = [], found = 'missing', setup = () => success('setup', { root: destination }), sentChecks = [];
   const checklist = () => { const list = devtools.parseOnboardingChecklist({ steps: cardSteps({ done: ['create_repository', ...done] }) });
     list.steps = list.steps.map(step => ({ ...step, localCheck: step.key === 'run_migration_job' ? 'repository_setup' : null })); return list; };
@@ -3100,7 +3100,7 @@ test('Set up locally on the step only this computer shows: it asks, sets up, che
   found = 'ready'; await press('tutorial-card-run_migration_job-check'); await settle();
   assert.equal(f.find(await band(), setupKey).props.variant, 'primary');
   await press(setupKey);
-  assert.match(JSON.stringify(await band()), /Clone branch main of example-tutorial into \/work\/org\/projects\/example-tutorial-repo-uid and connect it to Main Sequence\./);
+  assert.match(JSON.stringify(await band()), /Clone branch main of example-tutorial into \/work\/org\/code-repositories\/example-tutorial-repo-uid and connect it to Main Sequence\./);
   assert.deepEqual(sent(f, 'setup'), [], 'nothing before the person confirms');
   await press('tutorial-card-cancel'); assert.ok(f.find(await band(), setupKey)); assert.deepEqual(sent(f, 'setup'), []);
   // A setup that fails says why, and the step stays.
