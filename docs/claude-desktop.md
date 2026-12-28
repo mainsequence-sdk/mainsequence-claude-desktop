@@ -287,8 +287,9 @@ typing settles, so Codex and the CLI use the new folder too; a folder changed in
 the CLI appears when the pane is opened again. A folder only an older plugin version saved
 is written there once. The folder is read as the CLI reads it: `~` is your home folder and
 a bare name such as `mainsequence-dev` is a folder in it, whichever folder the Code session
-has open. Repositories are set up in, and listed from, `<folder>/<organization>/projects/`,
-the folder the CLI uses too.
+has open. Repositories are set up in `<folder>/<organization>/code-repositories/` and listed
+from there and from `<folder>/<organization>/projects/`. A checkout in `projects/` is used
+where it is, never moved or cloned again.
 Defaults are usable without saving and do not depend on successful authentication.
 Startup resolution never overwrites a user's in-progress edits. There is no Save step:
 an edit applies at once and reaches every other session shortly after typing stops.
@@ -306,7 +307,8 @@ list.
 A repository is **Local** wherever its checkout is, not only under the repositories
 folder. The pane recognizes a checkout in this order:
 
-1. the scan of `<base>/<organization>/projects/`, where a folder name ending in the
+1. the scan of `<base>/<organization>/code-repositories/`, then of the Git checkouts in
+   `<base>/<organization>/projects/`, where a folder name ending in the
    repository's UID, or in the UID of one of its branches (the name earlier tools gave
    their clones), identifies it without a request;
 2. a folder already matched in an earlier session, saved per backend in the plugin store
@@ -327,12 +329,12 @@ A repository with no known copy says where the pane looked and offers **Open exi
 folder…** for a checkout elsewhere; choosing a folder of another repository, or of none,
 opens it and says so. Its **Clone** card shows the branch (a single available branch is
 selected automatically), the destination and an optional **Install dependencies after
-cloning** toggle. Cloning uses the canonical `<base>/<organization>/projects/<name>-<uid>`
-layout and repository SSH identity. It shows its streamed progress beside the disabled
-Clone button immediately after confirmation, can be cancelled there, stays visible in
-the header while you work elsewhere, and reports completion or failure; a successful
-clone reopens the same repository as a local detail. Retry is explicit and never
-replays automatically.
+cloning** toggle. Cloning uses the canonical
+`<base>/<organization>/code-repositories/<name>-<uid>` layout and repository SSH identity.
+It shows its streamed progress beside the disabled Clone button immediately after
+confirmation, can be cancelled there, stays visible in the header while you work elsewhere,
+and reports completion or failure; a successful clone reopens the same repository as a local
+detail. Retry is explicit and never replays automatically.
 
 Opening a local row makes that folder the operation target and shows its detail:
 status (branch, commit, type, SDK), **Dependencies**, **Instructions and skills** and

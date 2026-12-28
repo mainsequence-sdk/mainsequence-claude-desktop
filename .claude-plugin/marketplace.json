@@ -8,14 +8,14 @@
   "plugins": [
     {
       "name": "mainsequence",
-      "version": "0.4.56",
+      "version": "0.4.57",
       "description": "MainSequence login, repositories, projects, MCP, agents and activity inside Claude Desktop Code.",
       "homepage": "https://github.com/mainsequence-sdk/mainsequence-claude-desktop",
       "license": "MIT",
       "source": {
         "source": "archive",
-        "url": "https://github.com/mainsequence-sdk/mainsequence-claude-desktop/releases/download/v0.4.56/mainsequence-claude-desktop-0.4.56.zip",
-        "sha256": "180b139d599f422dfeab6388f0bce13959e9429e086300086e93dd101a97a4de"
+        "url": "https://github.com/mainsequence-sdk/mainsequence-claude-desktop/releases/download/v0.4.57/mainsequence-claude-desktop-0.4.57.zip",
+        "sha256": "c0da5e4ea0a9d27c199e5c3d55c368101b76509d5490d9acb995801954fdee4b"
       }
     }
   ]

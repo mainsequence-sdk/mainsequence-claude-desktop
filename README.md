@@ -120,8 +120,9 @@ section and Activity are the same in every session, whichever project it is in. 
   which then names the step. Claude can read the whole checklist with `ms_onboarding`.
 - **Code.** The session folder, every repository of your account (marked **Local** when a
   canonical checkout exists) and other local copies under the repositories folder. **Set
-  up** clones a repository into `<folder>/<organization>/projects/<name>-<uid>` with its
-  deploy key and an endpoint-only `.env`, optionally installing dependencies. A local
+  up** clones a repository into `<folder>/<organization>/code-repositories/<name>-<uid>` with
+  its deploy key and an endpoint-only `.env`, optionally installing dependencies. A checkout
+  already in `<folder>/<organization>/projects/` is used from there. A local
   repository's detail offers status, dependencies, instructions and skills, folder,
   terminal, containers and a confirmed delete, plus a **Deploys** card with the latest run
   of the checked-out branch, its step timeline and logs, and the environment's deployment

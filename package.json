@@ -1,6 +1,6 @@
 {
   "name": "@dev-mainsequence/claude-desktop",
-  "version": "0.4.56",
+  "version": "0.4.58",
   "private": true,
   "description": "MainSequence integration for Claude Desktop Code",
   "license": "MIT",
@@ -25,7 +25,7 @@
     "verify:published": "node scripts/verify-public-release.cjs"
   },
   "dependencies": {
-    "@dev-mainsequence/devtools": "0.3.37"
+    "@dev-mainsequence/devtools": "0.3.39"
   },
   "devDependencies": {
     "@types/node": "18.19.130",
