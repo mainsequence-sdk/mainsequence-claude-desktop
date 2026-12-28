@@ -1,4 +1,4 @@
-import { clean, record } from './model.mjs';
+import { clean, record, rows, allOperations, setupKey } from './model.mjs';
 
 /** A step's status in the host's colours: done, failed and in progress; to do and turned off stay dim. */
 const KIND = { done: 'success', failed: 'error', in_progress: 'warning' };
@@ -28,16 +28,42 @@ function placeOf(checklist, step) {
 const tutorialName = tutorial => [`${tutorial.number}.`, tutorial.title].filter(Boolean).join(' ');
 const bullets = (p, items) => (Array.isArray(items) ? items : []).filter(Boolean).map(item => p.caption(`• ${item}`));
 
+/** What devtools found on this computer for a step only it can check, or null. */
+const localCheck = (state, step) => step.localCheck && !settledStep(step) && state.onboarding?.check?.stepKey === step.key ? state.onboarding.check : null;
+/** The setup of that step's repository while it runs, from any session. */
+const runningSetup = (state, check) => check && allOperations(state).find(op => op.status === 'running' && (op.tutorialStep === check.stepKey
+  || check.repositoryUid && op.setupTarget === setupKey({ ...state.fields, repositoryUid: check.repositoryUid })));
+/** The checks of that step, one line each with what is missing, and how its setup is going. */
+function checkLines(p, state, step) {
+  if (!step.localCheck || settledStep(step)) return [];
+  const check = localCheck(state, step), running = runningSetup(state, check);
+  if (!check) return [state.tutorialChecking && p.caption('Checking this computer…'), state.onboarding?.checkError && p.status('error', state.onboarding.checkError)];
+  return [p.column(rows(check.items).map(item => p.caption(`${item.done ? '✓' : '○'} ${item.label}${!item.done && item.detail ? ` · ${item.detail}` : ''}`)), { gap: 0 }),
+    running ? p.status('warning', running.progress) : state.onboarding.checkError && p.status('error', state.onboarding.checkError)];
+}
+/** The one thing to press next for that step: set the repository up, or connect the copy that is there. */
+function checkButtons(p, state, actions, step, lead, prefix) {
+  if (!step.localCheck || settledStep(step)) return [];
+  const check = localCheck(state, step), look = { primary: lead, plain: !lead };
+  if (runningSetup(state, check)) return [p.button(`${prefix}-${step.key}-setup`, 'Setting up…', () => {}, { ...look, available: false })];
+  const next = check?.setup ? 'Set up locally' : check?.connect ? 'Connect this copy' : '';
+  return [next && p.button(`${prefix}-${step.key}-setup`, next, () => actions.setUpTutorial(step.key), { ...look, available: !state.tutorialChecking && !state.onboardingBusy }),
+    // The section has its own Check again.
+    prefix === 'tutorial-card' && p.button(`${prefix}-${step.key}-check`, state.tutorialChecking ? 'Checking…' : 'Check again', actions.checkTutorial, { plain: true, available: !state.tutorialChecking })];
+}
+
 /** The step's buttons: open or ask first, then the platform's own actions. `prefix` keeps the card's keys apart from the section's. */
 function stepButtons(p, state, actions, step, lead, prefix = 'tutorial') {
   const busy = !!state.onboardingBusy || state.onboardingLoading, press = action => () => actions.onboarding(step.key, action);
   const open = step.place === 'command_center' && String(state.fields.commandCenterUrl || '').trim();
-  const ask = step.place === 'harness' && !settledStep(step);
+  // A step devtools checks here has its own button: there is no tutorial to follow before the repository is on this computer.
+  const check = checkButtons(p, state, actions, step, lead, prefix).filter(Boolean), ask = step.place === 'harness' && !settledStep(step) && !step.localCheck;
   return [
+    ...check,
     open && p.button(`${prefix}-${step.key}-open`, 'Open in Command Center', press('open_command_center'), { primary: lead, plain: !lead, available: !busy }),
     ask && p.button(`${prefix}-${step.key}-ask`, 'Ask Claude', () => actions.askOnboarding(step.key), { primary: lead, plain: !lead, available: !busy }),
     ...(Array.isArray(step.actions) ? step.actions : []).map((item, index) => {
-      const { action, label } = record(item), first = lead && !open && !ask && index === 0;
+      const { action, label } = record(item), first = lead && !open && !ask && !step.localCheck && index === 0;
       return p.button(`${prefix}-${step.key}-${action}`, label, press(action), { primary: first, plain: !first, dim: !first, available: !busy });
     }),
   ].filter(Boolean);
@@ -80,7 +106,7 @@ export function renderTutorials(p, state, actions, account) {
       row(`tutorial-step-${step.key}`, [title(step.title), step.description && caption(step.description), step.repositoryName && caption(step.repositoryName)],
         [badge(step.label, step.turnedOff ? undefined : KIND[step.status])]),
       Array.isArray(step.unlocks) && step.unlocks.length > 0 && column(bullets(p, step.unlocks), { gap: 0 }),
-      ...stepWords(p, step),
+      ...stepWords(p, step), ...checkLines(p, state, step),
       buttons(stepButtons(p, state, actions, step, lead)),
     ]);
   };
@@ -121,17 +147,21 @@ export function renderTutorialCard(p, state, actions, account) {
   if (!current || state.tutorialMinimized) return null;
   const { Box, column, inline, title, caption, button } = p;
   const step = checklist.steps.find(item => item.key === state.tutorialStep) || current;
-  const { tutorial, keys, index, position } = placeOf(checklist, step), to = offset => keys[index + offset] || '';
+  // The card asks before it changes this computer, as the pane does: the pane may be closed.
+  const asking = state.confirmation?.tutorialStep === step.key ? state.confirmation : null;
+  const { keys, index } = placeOf(checklist, step), to = offset => keys[index + offset] || '';
   return Box({ key: 'mainsequence-tutorial-card', flexDirection: 'column', gap: 1, paddingX: 1, paddingY: 1, borderStyle: 'round', borderDimColor: true, children: [
     Box({ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, children: [
-      caption(['?', [tutorial && tutorialName(tutorial), position, placeText(step), step !== current && step.label].filter(Boolean).join(' · ')].join(' '), { weight: 'semibold' }),
+      title(step.title),
       inline([keys.length > 1 && button('tutorial-card-previous', '‹', () => actions.tutorialStep(to(-1)), { plain: true, available: !!to(-1) }),
         keys.length > 1 && button('tutorial-card-next', '›', () => actions.tutorialStep(to(1)), { plain: true, available: !!to(1) }),
         button('tutorial-card-minimize', 'Minimize', actions.minimizeTutorial, { plain: true, dim: true })]) ] }),
-    column([title(step.title), step.description && caption(step.description)], { gap: 0 }),
-    ...stepWords(p, step),
+    step.description && caption(step.description),
+    ...stepWords(p, step), ...checkLines(p, state, step),
+    asking && caption(asking.detail),
     Box({ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, children: [
-      p.buttons(stepButtons(p, state, actions, step, true, 'tutorial-card')),
+      p.buttons(asking ? [button('tutorial-card-confirm', 'Confirm', actions.accept, { primary: true }), button('tutorial-card-cancel', 'Cancel', actions.dismiss, { plain: true })]
+        : stepButtons(p, state, actions, step, true, 'tutorial-card')),
       button('tutorial-card-all', 'All tutorials', actions.openTutorials, { plain: true, dim: true })] }),
   ].filter(Boolean) });
 }

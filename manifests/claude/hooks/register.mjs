@@ -91,7 +91,7 @@ function operationTitle(action) {
     'deployment-history': 'Read deployment history', 'deployment-run': 'Read deployment run',
     'deployment-release-history': 'Read release deployment history', 'deployment-active': 'Check running deployments', 'deployment-wait': 'Wait for a deployment',
     'deployment-logs': 'Read deployment logs', 'plugin-version': 'Check for MainSequence updates', 'plugin-update': 'Update MainSequence plugin',
-    onboarding: 'Read the onboarding checklist', 'onboarding-step': 'Change an onboarding step', 'onboarding-link': 'Open Command Center' })[action] || action.replaceAll('-', ' ');
+    'onboarding-check': 'Check the tutorial step on this computer', onboarding: 'Read the onboarding checklist', 'onboarding-step': 'Change an onboarding step', 'onboarding-link': 'Open Command Center' })[action] || action.replaceAll('-', ' ');
 }
 
 async function execute($, state, domain, quiet = false, observer = {}) {
@@ -559,7 +559,9 @@ function actionsFor($, state) {
     tab: tab => selectTab($, state, tab),
     onboarding: (stepKey, action) => background(onboardingAction($, state, stepKey, action)),
     askOnboarding: stepKey => background(askOnboarding($, state, stepKey)),
-    refreshOnboarding: () => background(loadOnboarding($, state)),
+    refreshOnboarding: () => { if (state.onboarding) state.onboarding.redo = ''; background(loadOnboarding($, state)); },
+    checkTutorial: () => background(checkTutorial($, state, { again: true })),
+    setUpTutorial: stepKey => askTutorialSetup($, state, stepKey),
     tutorialMark: () => {
       if (!currentStep(heldChecklist(state, signedInAccount(state)))) { actions.openTutorials(); return; }
       background(minimizeTutorial($, state, !state.tutorialMinimized));
@@ -1522,31 +1524,35 @@ const DEPLOY_ACTIONS = ['deployment-history', 'deployment-run', 'deployment-logs
 // The platform's onboarding checklist, the one Command Center's Tutorial shows, read as the signed-in account:
 // when Home is shown, when the pane opens on Home (back from Command Center), after a sign-in and on Check again;
 // never polled. Only the person's presses in the pane change it; the model reads it with ms_onboarding.
-const ONBOARDING_ACTIONS = ['onboarding', 'onboarding-step', 'onboarding-link'];
+const ONBOARDING_ACTIONS = ['onboarding', 'onboarding-step', 'onboarding-check', 'onboarding-link'];
 const ONBOARDING_TOOL = 'ms_onboarding';
 const ONBOARDING_TOOL_SPEC = { name: ONBOARDING_TOOL, description: clean('MainSequence onboarding: read-only. The person\'s onboarding checklist, the same one Command Center\'s Tutorial shows: '
   + 'its tutorials, and every step in order with its tutorial, title, repository, whether it is done or turned off, and where it is done (place command_center for Command Center, or harness for a step done here in the code assistant). '
   + 'Plan or do a step only when its place is harness. Any other step is the person\'s, done where placeLabel says: name it and where it is done, and do not plan it, do it or work around it here, whatever tools you have. '
-  + 'Do a harness step in the step\'s repository (repositoryName, repositoryUid). If it is not set up on this computer yet, first set it up with `mainsequence code-repository set-up-locally <repositoryUid>`, which leaves it connected to MainSequence. '
+  + 'Do a harness step in the step\'s repository (repositoryName, repositoryUid). If it is not set up on this computer yet, ask the person to set it up from MainSequence first: do not clone it yourself. '
   + 'Then follow the tutorial and guidance in that repository (its AGENTS.md) until what completedWhen says, and never make up steps the repository does not have. '
-  + 'You cannot mark a step done: when completedWhen says the step is marked done, check that the rest of it holds, then ask the person to mark it done in the MainSequence pane. '
+  + 'A step with localCheck is the person\'s press of Set up locally on its card: MainSequence sets the repository up, checks it on this computer and marks the step done. '
+  + 'You cannot mark a step done: for any other step, when completedWhen says the step is marked done, check that the rest of it holds, then ask the person to mark it done in the MainSequence pane. '
   + 'summary says how many are done and which step is next. The person marks, turns off, turns on or redoes a step in the MainSequence pane; never offer to do it for them.'),
   inputSchema: { type: 'object', properties: {}, additionalProperties: false } };
 const onboardingScope = state => ({ ...(state.fields.backend.trim() ? { backend: state.fields.backend.trim() } : {}), expectedAccount: signedInAccount(state) });
 const onboardingChecklist = result => Array.isArray(result?.data?.steps) ? publicValue(result.data) : null;
 /** What this session read or changed, for the pane, the card and the other sessions. */
-async function holdOnboarding($, state, { backend, account, checklist }) {
+async function holdOnboarding($, state, { backend, account, checklist, ...found }) {
   // The card follows the platform to the next step.
   if (heldChecklist(state, account)?.currentStepKey !== checklist.currentStepKey) state.tutorialStep = '';
-  state.onboarding = { at: await $.clock.now(), backend, account, checklist };
+  // What was found on this computer, and a step the person chose to do again, stay with the step while it is the current one.
+  const kept = heldChecklist(state, account) && state.onboarding.backend === backend ? state.onboarding : {}, step = currentStep(checklist)?.key;
+  const { check = kept.check, checkError = kept.checkError, redo = kept.redo } = found;
+  state.onboarding = { at: await $.clock.now(), backend, account, checklist, ...(check?.stepKey === step ? { check } : {}), ...(checkError && currentStep(checklist)?.localCheck ? { checkError } : {}), ...(redo ? { redo } : {}) };
   await $.store.set('onboarding', state.onboarding).catch(() => {});
 }
 /** Takes the checklist another session shared for this backend and account when it is newer than this one's. */
 function adoptOnboarding(state, value) {
-  const { at, backend, account, checklist } = record(value);
+  const { at, backend, account, checklist, check, checkError, redo } = record(value);
   if (!(at > (state.onboarding?.at || 0)) || !account || account !== signedInAccount(state) || backend !== state.fields.backend || !Array.isArray(checklist?.steps)) return false;
   if (heldChecklist(state, account)?.currentStepKey !== checklist.currentStepKey) state.tutorialStep = '';
-  state.onboarding = { at, backend, account, checklist };
+  state.onboarding = { at, backend, account, checklist, check, checkError, redo };
   return true;
 }
 /** Reads the checklist where something shows it: never on a timer, and never before the session knows who is signed in. */
@@ -1555,10 +1561,10 @@ function refreshTutorial($, state) {
   if (!state.booted || state.closed || state.initializing || keyringLocked(state) || !signedInAccount(state)) return;
   void loadOnboarding($, state).catch(() => {});
 }
+const tutorialShown = state => !state.tutorialMinimized || state.paneOpen && state.tab === 'Tutorials';
 /** After Claude answers, the step it worked on may be done: the platform says so. */
 async function tutorialAfterTurn($, state) {
-  const shown = !state.tutorialMinimized || state.paneOpen && state.tab === 'Tutorials';
-  if (!shown || currentStep(heldChecklist(state, signedInAccount(state)))?.place !== 'harness') return;
+  if (!tutorialShown(state) || currentStep(heldChecklist(state, signedInAccount(state)))?.place !== 'harness') return;
   if (await $.clock.now() - (state.onboarding?.at || 0) >= ONBOARDING_TURN_MS) refreshTutorial($, state);
 }
 /** The card's own state is the person's, in every session, as the open section is. */
@@ -1590,8 +1596,54 @@ async function readOnboarding($, state) {
     const held = state.onboarding?.backend === backend && state.onboarding?.account === account ? state.onboarding.checklist : null;
     if (checklist) await holdOnboarding($, state, { backend, account, checklist });
     else state.onboarding = result.error?.code === 'FORBIDDEN' ? null
-      : { at: state.onboarding?.at || 0, backend, account, checklist: held, error: clean(result.summary) || 'The onboarding checklist could not be read.' };
+      : { ...(held ? state.onboarding : {}), at: state.onboarding?.at || 0, backend, account, checklist: held, error: clean(result.summary) || 'The onboarding checklist could not be read.' };
+    if (checklist && tutorialShown(state)) void checkTutorial($, state).catch(() => {});
   } finally { if (ticket === state.onboardingTicket) state.onboardingLoading = false; update($); }
+}
+/**
+ * Has devtools check, on this computer, the current step the platform cannot see. Devtools marks it done once every
+ * check passes, and the checklist it answers with moves the card on. A step the person chose to do again is checked
+ * without being marked, until they press for it (`again`). One check at a time.
+ */
+function checkTutorial($, state, { again = false } = {}) {
+  const account = signedInAccount(state), backend = state.fields.backend, step = currentStep(heldChecklist(state, account));
+  if (!step?.localCheck || !state.fields.baseDir || state.closed) return Promise.resolve();
+  if (state.tutorialChecking) return state.tutorialChecking;
+  if (again) state.onboarding.redo = '';
+  const mark = state.onboarding.redo !== step.key, copy = state.onboarding.check?.root || localPathFor(state, step.repositoryUid) || state.cwd;
+  const check = (async () => {
+    const result = await execute($, state, request('devtools', 'onboarding-check', { ...onboardingScope(state), stepKey: step.key, baseDir: state.fields.baseDir, ...(copy ? { copy } : {}), mark }), true);
+    if (state.closed || backend !== state.fields.backend || account !== signedInAccount(state)) return;
+    const data = record(result.data), checklist = result.status === 'success' ? onboardingChecklist({ data: data.checklist }) : null;
+    if (!checklist) { state.onboarding = { ...state.onboarding, checkError: clean(result.summary) || 'This computer could not be checked.' }; return; }
+    // An older read still under way must not bring the step back.
+    state.onboardingTicket++; state.onboardingLoading = false;
+    await holdOnboarding($, state, { backend, account, checklist, check: data.check ? publicValue(data.check) : null, checkError: '', redo: state.onboarding?.redo || '' });
+    if (record(data.check).marked) $.ui.toast(`“${step.title}” is done.`);
+  })().finally(() => { state.tutorialChecking = null; update($); });
+  state.tutorialChecking = check; update($);
+  return check;
+}
+/** Set up locally, or Connect this copy: says what it will do, and does it once the person confirms. */
+function askTutorialSetup($, state, stepKey) {
+  const check = record(state.onboarding?.check), { setup, root } = check;
+  if (check.stepKey !== stepKey || !setup && !check.connect || state.tutorialChecking) return;
+  const backend = state.fields.backend.trim(), scope = backend ? { backend } : {};
+  state.confirmation = setup
+    ? { tutorialStep: stepKey, title: 'Set up locally', detail: `Clone branch ${setup.branch} of ${check.repositoryName} into ${setup.destination} and connect it to Main Sequence.`,
+      callback: () => setUpTutorial($, state, stepKey, () => runDev($, state, 'setup', { ...scope, repositoryUid: check.repositoryUid, branch: setup.branch, baseDir: state.fields.baseDir })) }
+    : { tutorialStep: stepKey, title: 'Connect this copy', detail: `Write your Main Sequence address to the .env file in ${root}. Old Main Sequence credentials in that file are removed; its other lines stay.`,
+      callback: () => setUpTutorial($, state, stepKey, () => execute($, state, request('devtools', 'env-cleanup', { ...scope, root }), false, { started: op => { op.tutorialStep = stepKey; } })) };
+  update($);
+}
+async function setUpTutorial($, state, stepKey, work) {
+  const result = await work();
+  if (state.closed || !state.onboarding) return;
+  await checkTutorial($, state, { again: true });
+  // Said after the check, which clears what an earlier one said: the step stays as it is, with the reason.
+  if (result && result.status !== 'success' && currentStep(heldChecklist(state, signedInAccount(state)))?.key === stepKey) {
+    state.onboarding = { ...state.onboarding, checkError: clean(result.summary) }; update($);
+  }
 }
 async function onboardingAction($, state, stepKey, action) {
   const account = signedInAccount(state), backend = state.fields.backend;
@@ -1608,14 +1660,14 @@ async function onboardingAction($, state, stepKey, action) {
     if (state.closed || backend !== state.fields.backend || account !== signedInAccount(state)) return;
     // The answer is the whole checklist, also when the step was gone and devtools read it again.
     const checklist = onboardingChecklist(result);
-    if (checklist && ticket === state.onboardingTicket) await holdOnboarding($, state, { backend, account, checklist });
+    if (checklist && ticket === state.onboardingTicket) await holdOnboarding($, state, { backend, account, checklist, ...(action === 'redo' && result.status === 'success' ? { redo: stepKey } : {}) });
+    if (checklist && result.status === 'success') void checkTutorial($, state).catch(() => {});
     if (result.status !== 'success') { $.ui.toast(clean(result.summary)); if (!checklist) void loadOnboarding($, state).catch(() => {}); }
   } finally { state.onboardingBusy = ''; state.onboardingLoading = false; update($); }
 }
 /** The request Ask Claude drafts, the same for every step done here and built from its fields only: the plugin's own words.
- * A repository not on this computer yet is set up first, so there is a tutorial to follow. */
+ * The step that sets the repository up is not asked: the card does it. */
 const tutorialRequest = step => clean([
-  step.repositoryName && step.repositoryUid && `If ${step.repositoryName} is not set up on this computer yet, set it up first with \`mainsequence code-repository set-up-locally ${step.repositoryUid}\`.`,
   `Continue the MainSequence tutorial${step.repositoryName ? ` in ${step.repositoryName}` : ''} up to the step “${step.title}”.`,
   step.completedWhen].filter(Boolean).join(' '));
 /**
@@ -1625,7 +1677,7 @@ const tutorialRequest = step => clean([
 async function askOnboarding($, state, stepKey) {
   const step = heldChecklist(state, signedInAccount(state))?.steps.find(item => item.key === stepKey);
   // Only the platform decides what is done here: a step of another place is never drafted for Claude.
-  if (step?.place !== 'harness' || step.turnedOff || step.status === 'done' || state.closed) return;
+  if (step?.place !== 'harness' || step.localCheck || step.turnedOff || step.status === 'done' || state.closed) return;
   const draft = await $.prompt.read();
   if (draft.text.trim()) { $.ui.toast('Your message was kept. Clear Claude’s input to ask about this step.'); return; }
   const filled = await $.prompt.fill({ text: tutorialRequest(step), mode: 'replace' });

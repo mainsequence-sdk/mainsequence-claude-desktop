@@ -97,7 +97,7 @@ export function loginNotice(auth, now) {
   return { kind, at, key: `${kind}:${at}`, when: loginWhen(at, now) };
 }
 export function initialState(options = {}) {
-  return { tab: 'Home', expanded: {}, onboarding: null, onboardingRead: null, onboardingLoading: false, onboardingBusy: '', onboardingTicket: 0, tutorialMinimized: false, tutorialStep: '', claudeWorking: false, initPromise: null, runtimeChoice: null, runtimeProblem: '', runtimeNotice: '', runtimePromise: null, toolRefresh: null, mcpNames: {}, booting: null, booted: false, paneFault: null, selectPages: {}, codeDetail: null, codeFilter: 'all', toolsView: 'list', projectListView: false, homeStatusRequested: false, contextRevision: 0, initializing: false, repositoriesLoading: false, cwd: '', sessionId: '', ready: false, problem: '', version: '', closed: false,
+  return { tab: 'Home', expanded: {}, onboarding: null, onboardingRead: null, onboardingLoading: false, onboardingBusy: '', onboardingTicket: 0, tutorialChecking: null, tutorialMinimized: false, tutorialStep: '', claudeWorking: false, initPromise: null, runtimeChoice: null, runtimeProblem: '', runtimeNotice: '', runtimePromise: null, toolRefresh: null, mcpNames: {}, booting: null, booted: false, paneFault: null, selectPages: {}, codeDetail: null, codeFilter: 'all', toolsView: 'list', projectListView: false, homeStatusRequested: false, contextRevision: 0, initializing: false, repositoriesLoading: false, cwd: '', sessionId: '', ready: false, problem: '', version: '', closed: false,
     // Shared with the other sessions through the plugin store: the JSON each key last held here, and the writers' timers.
     shared: { settings: '', environments: '', view: '', signals: null }, remoteOperations: [], syncing: null, syncedAt: 0, syncTimer: null,
     settingsTimer: null, viewTimer: null, activityTimer: null, activityHeartbeat: null, activityPublished: false,
@@ -128,7 +128,7 @@ export function initialState(options = {}) {
     confirmation: null, sequence: 0, timers: [], mcpTools: {}, mcpOffset: 0, running: new Map() };
 }
 export const sameUid = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
-/** devtools' folder slug, for the canonical `<base>/<organization>/projects/<name>-<uid>` layout. */
+/** devtools' folder slug, for the canonical `<base>/<organization>/code-repositories/<name>-<uid>` layout. */
 export const safeSlug = value => String(value || 'code-repository').toLowerCase().replace(/[^a-z0-9-_]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64) || 'code-repository';
 const separator = folder => String(folder).includes('\\') ? '\\' : '/';
 /** The folder the local scan reads and setup clones into, once the organization is known. */
@@ -136,12 +136,12 @@ export function organizationRoot(state) {
   const scanned = record(state.results['projects.local-repositories']?.data).organizationRoot;
   if (typeof scanned === 'string' && scanned) return scanned;
   const { baseDir, organization } = state.fields;
-  return baseDir && organization ? [baseDir.replace(/[\\/]+$/, ''), safeSlug(organization), 'projects'].join(separator(baseDir)) : '';
+  return baseDir && organization ? [baseDir.replace(/[\\/]+$/, ''), safeSlug(organization), 'code-repositories'].join(separator(baseDir)) : '';
 }
 export function cloneDestination(state, repository) {
   const { baseDir, organization } = state.fields;
   if (!repository?.uid || !baseDir || !organization) return '';
-  return [baseDir.replace(/[\\/]+$/, ''), safeSlug(organization), 'projects', `${safeSlug(repository.code_repository_name || repository.name)}-${repository.uid}`].join(separator(baseDir));
+  return [baseDir.replace(/[\\/]+$/, ''), safeSlug(organization), 'code-repositories', `${safeSlug(repository.code_repository_name || repository.name)}-${repository.uid}`].join(separator(baseDir));
 }
 export const folderKey = (state, root) => `${state.fields.backend.trim()}\n${root}`;
 export const savedFolders = state => record(state.localFolders[state.fields.backend.trim()]);

@@ -121,14 +121,23 @@ counts, and any other step opens on a press, with its own actions. A step done h
 shows the platform's note, which says it is done in your code assistant as you follow the tutorial
 in its repository, and what completes it. How to do it is that tutorial: the repository holds it
 together with the guidance Claude reads there (`AGENTS.md`). Every such step that is neither done
-nor turned off leads with **Ask Claude**: it puts one request, the same for every step and built
-only from the step's repository, its UID, title and what completes it, in Claude's input for you to
-read, change and send, such as "If example-tutorial is not set up on this computer yet, set it up
-first with `mainsequence code-repository set-up-locally 6f0c…`. Continue the MainSequence tutorial
-in example-tutorial up to the step “Run the migration job”. Done when its migration job
-succeeded." Before the repository has a UID, the request leaves out the setup. It changes no step.
+nor turned off, except the one below, leads with **Ask Claude**: it puts one request, the same for every step and built
+only from the step's repository, title and what completes it, in Claude's input for you to
+read, change and send, such as "Continue the MainSequence tutorial in example-tutorial up to the
+step “Run the migration job”. Done when its migration job succeeded." It changes no step.
 A message you are already writing is kept. When the platform sends a step this version cannot read, the section
 says that a newer plugin is needed.
+
+The step that sets your repository up on this computer is one the platform cannot see, so devtools
+checks it here (`onboarding-check`), in the section and on the card. It lists three checks, each
+with what is missing: the repository is on Main Sequence, a copy of it is on this computer, and the
+copy names your Main Sequence address and a branch the platform has. A copy is recognized by its
+Git origin, not by its folder's name. **Set up locally** appears once the repository exists and has
+no copy here: it names the branch and the folder, and clones and connects the repository once you
+confirm. **Connect this copy** appears when a copy only lacks the address, and writes it to its
+`.env`. When every check passes, devtools marks the step done and the card moves to the next one. The
+checks run when the checklist is read while the step is shown, after a setup, and on **Check again**.
+After **Redo** the step is checked but not marked, until you press one of these buttons.
 
 The **?** beside **MainSequence** in the session footer works as the one in Command Center. It
 opens the step you are on in a card above the composer, in every session and with the pane closed:
@@ -150,12 +159,11 @@ The model tool `ms_onboarding` is registered when the session starts. It reads t
 checklist, with a summary of what is done and which step is next, and changes nothing:
 only the person changes a step, in the pane or on its card. For a step done here, the summary names its
 repository and UID and what completes the step. The tool tells Claude to do the step in that
-repository. When it is not set up on this computer yet, Claude sets it up first with
-`mainsequence code-repository set-up-locally <repositoryUid>`, which leaves it connected to
-MainSequence. Then Claude follows its tutorial and guidance (its `AGENTS.md`) until what completes
+repository. When it is not set up on this computer yet, Claude asks you to set it up from
+MainSequence first, and does not clone it. Then Claude follows its tutorial and guidance (its `AGENTS.md`) until what completes
 the step holds, and never makes up steps the repository does not have. Claude has no tool to mark a step done: when what completes the step
-says it is marked done, as after a local setup the platform cannot see, Claude checks the rest,
-then asks you to mark it done in the pane or on its card. Claude plans or does a step only when the platform
+says it is marked done, Claude checks the rest, then asks you to mark it done in the pane or on its
+card; the step that sets your repository up is marked by devtools' check. Claude plans or does a step only when the platform
 says it is done in the code assistant (`harness`). Any other step is yours, done where the platform
 says: **Ask Claude** is not offered for it, and the tool tells Claude to name it and leave it. It is
 denied while signed out.

@@ -98,7 +98,7 @@ test('Code lists the session folder as the repository it is a checkout of and of
     const data = q.action === 'repositories' ? [{uid:'repo-1',code_repository_name:'Pricing',code_repository_type:'python',branches:[{uid:'b-1',repository_branch:'main'}]},{uid:'repo-2',code_repository_name:'Ontology',branches:[{uid:'b-2',repository_branch:'main'}]}]
       : q.action === 'workspace-preferences' ? {backend:'https://fixture.example',baseDir:'/fixture/repos'}
       : q.action === 'workspace-profile' ? {organization:'acme'}
-      : q.action === 'local-repositories' ? {organizationRoot:'/fixture/repos/acme/projects',items:[]}
+      : q.action === 'local-repositories' ? {organizationRoot:'/fixture/repos/acme/code-repositories',items:[]}
       : q.action === 'identify-folder' ? {root:q.root,matched:q.root === '/fixture/elsewhere/pricing',repositoryUid:'repo-1',branch:'feature/x',registeredBranch:'main'} : {};
     yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Ready',data}})+'\n'};
     return {value:{code:0,signal:null}};
@@ -802,4 +802,51 @@ test('Tutorials shows the platform’s tutorials, and the "?" its current step a
   await section.press({key:'tutorial-to-chat'});await clock.settle();
   expect(await band.find({key:'tutorial-card-run_market_job-ask'})).toBeDefined();await section.unmount();
   await band.unmount();await footer.unmount();
+});
+test('Set up locally on the card asks first, sets the repository up, and the step is done by itself', async ($, on) => {
+  const clock=mock.clock(on,{now:1000});mock.store(on);mock.env(on,{HOME:'/fixture/user'});
+  on('session.cwd',()=>({value:'/fixture/project'}));on('session.id',()=>({value:'native-tutorial-setup-test'}));
+  on('ui.render',{component:'SessionMode'},($,e)=>$.ui.resolve(e).Text({children:['Existing session controls']}));
+  on('ui.render',{component:'AbovePrompt'},($,e)=>$.ui.resolve(e).Text({children:['Existing band']}));
+  on('session.version',()=>({value:{version:'2.1.295'}}));on('session.start',($,e)=>({cwd:e.cwd}));
+  on('ui.open',()=>({value:undefined}));on('ui.toast',()=>({value:undefined}));
+  on('command.register',()=>({value:{command:'ms'}}));on('tool.register',($,e)=>({value:{tool:`mcp__mainsequence__${e.name}`}}));
+  const requests=[]; let migrated=false,cloned=false;const destination='/fixture/user/mainsequence/org/code-repositories/example-tutorial-repo-uid';
+  const label=key=>key[0].toUpperCase()+key.slice(1).replaceAll('_',' ');
+  const checklist=()=>{
+    const rows=[['connect_cloud','platform_setup','done'],['install_metatables','projects','done'],['push_tutorial_repository','own_project','done'],['run_migration_job','own_project',migrated?'done':'todo'],['run_market_job','own_project','todo']];
+    const steps=rows.map(([key,tutorial,status],index)=>({key,tutorial,status,scope:'user',place:tutorial==='own_project'?'harness':'command_center',turnedOff:false,completedAt:null,completedHow:null,answer:null,description:`About ${key}`,
+      note:`Note on ${key}`,localCheck:key==='run_migration_job'?'repository_setup':null,unlocks:[`Unlock ${key}`],completedWhen:tutorial==='own_project'?`Done when ${key}`:null,
+      repositoryName:tutorial==='own_project'?'example-tutorial':null,number:index+1,title:label(key),label:label(status),scopeLabel:'User',placeLabel:tutorial==='own_project'?null:'Command center',
+      actions:status==='done'?[{action:'redo',label:'Redo'}]:[{action:'mark_done',label:'Mark done'},{action:'turn_off',label:'Turn off'}]}));
+    const tutorials=['platform_setup','projects','own_project'].map((key,index)=>{const own=steps.filter(step=>step.tutorial===key),done=own.filter(step=>step.status==='done').length;
+      return {key,title:label(key),number:index+1,stepKeys:own.map(step=>step.key),done,total:own.length,settled:done===own.length};});
+    return {steps,tutorials,done:steps.filter(step=>step.status==='done').length,total:5,currentStepKey:migrated?'run_market_job':'run_migration_job',currentTutorialKey:'own_project',settled:false,unreadable:0};
+  };
+  on('process.spawn',async function*($,e){
+    if (e.argv[2] === '--prepare') { yield {stream:'stdout',text:'node /fixture/node\n'}; return {value:{code:0,signal:null}}; }
+    const envelope=JSON.parse(e.input),r=envelope.request.request;requests.push(r);let data={};
+    if(r.action==='workspace-preferences')data={backend:'https://fixture.example',baseDir:'/fixture/user/mainsequence'};
+    if(r.action==='auth-status')data={authenticated:true,username:'fixture@example.test'};
+    if(r.action==='setup')cloned=true;
+    if(r.action==='onboarding')data=checklist();
+    if(r.action==='onboarding-check'){
+      if(cloned)migrated=true;
+      data={checklist:checklist(),check:{stepKey:'run_migration_job',passed:cloned,marked:cloned,repositoryUid:'repo-uid',repositoryName:'example-tutorial',root:cloned?destination:null,connect:false,setup:cloned?null:{branch:'main',destination},
+        items:[['repository','Repository on Main Sequence',true],['copy','Copy on this computer',cloned],['connection','Copy connected to Main Sequence',cloned]].map(([key,label,done])=>({key,label,done,detail:null}))}};
+    }
+    yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:r.action,status:'success',summary:'Fixture complete',data}})+'\n'};
+    return {value:{code:0,signal:null}};
+  });
+  await $.session.start({cwd:'/fixture/project',surface:'desktop',isInteractive:true});await clock.settle();
+  const band=await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'AbovePrompt',props:{hasSurvey:false,isCollapsed:false,isWorking:false,maxRows:20,bodyColumns:80}});await clock.settle();
+  for(const text of ['Run migration job','✓ Repository on Main Sequence','○ Copy on this computer','○ Copy connected to Main Sequence'])expect(await band.find({type:'Text',text}),text).toBeDefined();
+  await band.press({key:'tutorial-card-run_migration_job-setup'});await clock.settle();
+  expect(await band.find({type:'Text',text:`Clone branch main of example-tutorial into ${destination} and connect it to Main Sequence.`})).toBeDefined();
+  expect(requests.filter(r=>r.action==='setup')).toEqual([]);
+  await band.press({key:'tutorial-card-confirm'});await clock.settle();
+  expect(requests.filter(r=>r.action==='setup').map(r=>[r.repositoryUid,r.branch,r.baseDir])).toEqual([['repo-uid','main','/fixture/user/mainsequence']]);
+  expect(await band.find({type:'Text',text:'Run market job'})).toBeDefined();
+  expect(await band.find({key:'tutorial-card-run_migration_job-setup'})).toBeUndefined();
+  await band.unmount();
 });
