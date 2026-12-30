@@ -62,7 +62,7 @@ test('setup keeps progress beside disabled controls across native pane remounts'
     }
     const data = q.action === 'repositories' ? [{uid:'repo-1',code_repository_name:'Research',branches:[{repository_branch:'main'}]}]
       : q.action === 'local-repositories' ? [] : q.action === 'workspace-preferences' ? {backend:'https://fixture.example',baseDir:'/fixture/repos'}
-      : q.action === 'setup-plan' ? {title:'Set up Research locally',folder:FOLDER,facts:[{label:'Branch',value:'main'},{label:'Folder',value:FOLDER,note:'New clone'},{label:'Dependencies',value:'Not installed'}]} : {};
+      : q.action === 'setup-plan' ? {title:'Set up Research locally',folder:FOLDER,facts:[{label:'Folder',value:FOLDER},{label:'Branch',value:'main'}]} : {};
     yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Ready',data}})+'\n'};
     return {value:{code:0,signal:null}};
   });
@@ -72,10 +72,10 @@ test('setup keeps progress beside disabled controls across native pane remounts'
   await ui.press({key:'setup-repository-repo-1'}); await clock.settle();
   await ui.press({key:'setup'}); await clock.settle();
   expect(await ui.find({type:'Text',text:FOLDER}), 'the confirmation shows the whole path').toBeDefined();
-  expect(await ui.find({type:'Text',text:'Folder · New clone'})).toBeDefined(); expect(setups).toBe(0);
+  expect(await ui.find({key:'setup'})).toBeUndefined(); expect(setups).toBe(0);
   await ui.press({key:'confirm-action'}); await clock.settle();
   expect(await ui.find({type:'Text',text:'Cloning the registered repository branch…'})).toBeDefined();
-  expect(await ui.find({key:'setup'})).toBeDefined();
+  expect(await ui.find({type:'Text',text:'Setting up Research…'})).toBeDefined(); expect(await ui.find({type:'Text',text:FOLDER})).toBeDefined();
   await ui.unmount();
   ui = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
   expect(await ui.find({type:'Text',text:'Cloning the registered repository branch…'})).toBeDefined();
@@ -141,7 +141,7 @@ test('Projects renders native branch links and confirms local setup before openi
     if(q.action==='mcp-list'||q.action==='mcp-discover')data=[];
     if(q.action==='organization-projects')data={results:[project],count:1,limit:25,offset:0};
     if(q.action==='organization-project')data={project,branches:[{uid:id(4),code_repository_uid:id(3),code_repository_name:'Pricing',repository_branch:'develop',is_initialized:true}]};
-    if(q.action==='organization-project-setup-plan')data={title:'Set up Rates project locally',folder:'/fixture/repos/project',note:'Your changes in existing folders are kept.',facts:[{label:'Workspace',value:'/fixture/repos/project',note:'New folder'},{label:'Pricing · develop',value:'/fixture/repos/repositories/Pricing',note:'New clone'}]};
+    if(q.action==='organization-project-setup-plan')data={title:'Set up Rates project locally',folder:'/fixture/repos/project',note:'Your changes in existing folders are kept.',facts:[{label:'Folder',value:'/fixture/repos/project'},{label:'Repositories',value:'Pricing · develop\nCurves · main'}]};
     if(['organization-project-setup','read-project-workspace'].includes(q.action))data={root:'/fixture/repos/project',backend:'https://fixture.example',name:'Rates project',projectUid:id(1),environmentUid:id(2),repositories:[{repositoryUid:id(3),branchUid:id(4),name:'Pricing',path:'/fixture/repos/repositories/Pricing',branch:'develop'}]};
     yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Fixture complete',data}})+'\n'};
     return {value:{code:0,signal:null}};
@@ -152,7 +152,7 @@ test('Projects renders native branch links and confirms local setup before openi
   await ui.press({key:`project-${id(1)}`});await clock.settle();expect(await ui.find({key:`project-repository-${id(3)}`})).toBeDefined();
   expect(await ui.find({key:'projects-back'})).toBeDefined();
   await ui.press({key:`project-branch-${id(4)}`});await clock.settle();expect(requests.find(q=>q.action==='organization-project-link').branchUid).toBe(id(4));
-  await ui.press({key:'project-setup'});await clock.settle();expect(await ui.find({type:'Text',text:'/fixture/repos/repositories/Pricing'})).toBeDefined();expect(requests.filter(q=>q.action==='organization-project-setup')).toHaveLength(0);
+  await ui.press({key:'project-setup'});await clock.settle();expect(await ui.find({type:'Text',text:'/fixture/repos/project'})).toBeDefined();expect(await ui.find({type:'Text',text:'Curves · main'})).toBeDefined();expect(requests.filter(q=>q.action==='organization-project-setup')).toHaveLength(0);
   await ui.press({key:'confirm-action'});await clock.settle();expect(requests.find(q=>q.action==='open-project-workspace').root).toBe('/fixture/repos/project');
   expect(await ui.find({key:'project-open-local'})).toBeDefined();await ui.unmount();
 });

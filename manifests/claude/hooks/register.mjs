@@ -1173,8 +1173,8 @@ async function reviewSetup($, state, { key, name, action, input, still, run }) {
     if (state.closed || state.planning !== ticket || !still()) return;
     const plan = record(result.data);
     state.confirmation = result.status === 'success' && plan.folder && rows(plan.facts).length
-      ? { title: plan.title, facts: rows(plan.facts), detail: plan.note || '', callback: run }
-      : { title: `Set up ${name} locally`, detail: result.status === 'success' ? 'The folders of this setup could not be read.' : result.summary, refused: true };
+      ? { setup: key, title: plan.title, facts: rows(plan.facts), detail: plan.note || '', callback: () => { state.setupFolders[key] = plan.folder; return run(); } }
+      : { setup: key, title: `Set up ${name} locally`, detail: result.status === 'success' ? 'The folders of this setup could not be read.' : result.summary, refused: true };
   } finally { if (state.planning === ticket) { state.planning = null; update($); } }
 }
 function confirmOrganizationSetup($, state) {

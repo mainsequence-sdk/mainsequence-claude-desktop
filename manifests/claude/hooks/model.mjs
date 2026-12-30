@@ -125,7 +125,7 @@ export function initialState(options = {}) {
     plugin: {}, pluginCheck: null, pluginCheckedAt: 0, pluginUpdating: false, pluginHelp: '',
     // When the saved login ends (loginNotice), the timer that wakes at its warning and end, and what this session already raised or hid.
     loginNotice: null, loginTimer: null, loginAnnounced: '', loginBandHidden: '',
-    confirmation: null, planning: null, sequence: 0, timers: [], mcpTools: {}, mcpOffset: 0, running: new Map() };
+    confirmation: null, planning: null, setupFolders: {}, sequence: 0, timers: [], mcpTools: {}, mcpOffset: 0, running: new Map() };
 }
 export const sameUid = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
 /** devtools' folder slug, for the canonical `<base>/<organization>/code-repositories/<name>-<uid>` layout. */
@@ -137,11 +137,6 @@ export function organizationRoot(state) {
   if (typeof scanned === 'string' && scanned) return scanned;
   const { baseDir, organization } = state.fields;
   return baseDir && organization ? [baseDir.replace(/[\\/]+$/, ''), safeSlug(organization), 'code-repositories'].join(separator(baseDir)) : '';
-}
-export function cloneDestination(state, repository) {
-  const { baseDir, organization } = state.fields;
-  if (!repository?.uid || !baseDir || !organization) return '';
-  return [baseDir.replace(/[\\/]+$/, ''), safeSlug(organization), 'code-repositories', `${safeSlug(repository.code_repository_name || repository.name)}-${repository.uid}`].join(separator(baseDir));
 }
 export const folderKey = (state, root) => `${state.fields.backend.trim()}\n${root}`;
 export const savedFolders = state => record(state.localFolders[state.fields.backend.trim()]);
