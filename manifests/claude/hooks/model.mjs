@@ -125,7 +125,7 @@ export function initialState(options = {}) {
     plugin: {}, pluginCheck: null, pluginCheckedAt: 0, pluginUpdating: false, pluginHelp: '',
     // When the saved login ends (loginNotice), the timer that wakes at its warning and end, and what this session already raised or hid.
     loginNotice: null, loginTimer: null, loginAnnounced: '', loginBandHidden: '',
-    confirmation: null, sequence: 0, timers: [], mcpTools: {}, mcpOffset: 0, running: new Map() };
+    confirmation: null, planning: null, sequence: 0, timers: [], mcpTools: {}, mcpOffset: 0, running: new Map() };
 }
 export const sameUid = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
 /** devtools' folder slug, for the canonical `<base>/<organization>/code-repositories/<name>-<uid>` layout. */

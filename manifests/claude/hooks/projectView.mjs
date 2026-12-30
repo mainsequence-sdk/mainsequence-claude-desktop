@@ -14,14 +14,15 @@ export function renderProjects(ui, state, actions) {
       groups.get(branch.code_repository_uid).push(branch);
     }
     const hasCommandCenter = !!state.fields.commandCenterUrl.trim();
-    const canSetup = !!selected.branches.length && !!state.fields.baseDir && !state.projectSetupRunning;
+    const checking = state.planning?.key === selected.project.uid;
+    const canSetup = !!selected.branches.length && !!state.fields.baseDir && !state.projectSetupRunning && !checking;
     return column([
       button('projects-back', '← Projects', actions.showProjectList, { plain: true, dim: true }),
       heading(selected.project.name),
       selected.project.description && markdown(selected.project.description),
       buttons([
         state.projectWorkspace ? button('project-open-local', 'Open in Claude', actions.openOrganizationWorkspace, { primary: true }) : null,
-        button('project-setup', state.projectSetupRunning ? 'Setting up…' : state.projectWorkspace ? 'Update local workspace' : 'Set up locally', actions.setupOrganizationProject,
+        button('project-setup', state.projectSetupRunning ? 'Setting up…' : checking ? 'Checking…' : state.projectWorkspace ? 'Update local workspace' : 'Set up locally', actions.setupOrganizationProject,
           { primary: !state.projectWorkspace, available: canSetup, reason: !selected.branches.length ? 'This project has no accessible branches.' : !state.fields.baseDir ? 'Choose a repositories folder in Settings first.' : '' }),
         // Setup never needs Command Center: the link shows only where a Command Center URL is set.
         hasCommandCenter ? button('project-open', 'Open in Command Center', () => actions.projectLink('project'), { plain: true }) : null,
