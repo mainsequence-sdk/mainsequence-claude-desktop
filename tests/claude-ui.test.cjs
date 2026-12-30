@@ -72,6 +72,9 @@ test('MainSequence Projects displays real memberships, pagination and exact reso
 test('project setup confirms the selected project and opens its prepared Claude workspace without sending a prompt',async()=>{
   const {register}=await load();const f=projectFixture();register(f.on);await f.emit('session.start');await selectFixtureProject(f);
   await f.press('project-setup');assert.equal(f.calls.some(call=>call.request?.request.action==='organization-project-setup'),false);
+  const asked=JSON.stringify(await f.pane());
+  for(const line of ['/repos/acme/organization-projects/planned','Pricing · main','Curves · main'])assert.ok(asked.includes(`"${line}"`),'the whole path, and one line for each repository');
+  assert.match(asked,/Your changes in existing folders are kept\./);assert.equal(f.find(await f.pane(),'project-setup'),undefined,'one thing at a time');
   await f.press('confirm-action');
   const setup=f.calls.find(call=>call.request?.request.action==='organization-project-setup').request.request;
   assert.equal(setup.projectUid,projectId(1));assert.equal(setup.environmentUid,projectId(2));assert.equal(setup.baseDir,'/fixture/home/mainsequence');
@@ -89,6 +92,21 @@ test('project setup never needs Command Center: without its URL the link is abse
   const g=projectFixture({saved:{commandCenterUrl:'https://cc.example'}});register(g.on);await g.emit('session.start');await selectFixtureProject(g);
   await g.press('project-open');assert.equal(g.calls.find(call=>call.request?.request.action==='organization-project-link').request.request.commandCenterUrl,'https://cc.example');
 });
+test('a setup that cannot run says why before anything changes, with nothing to confirm',async()=>{
+  const {register}=await load(),why='Commit or stash changes in /repos/pricing before switching its branch.';
+  const f=fixture({respond:domain=>domain.request.action==='organization-project-setup-plan'?{schemaVersion:1,action:domain.request.action,status:'failure',summary:why,error:{code:'INVALID_REQUEST',message:why}}:projectRespond(domain)});
+  register(f.on);await f.emit('session.start');await selectFixtureProject(f);await f.press('project-setup');
+  const tree=await f.pane();assert.ok(JSON.stringify(tree).includes(why));assert.equal(f.find(tree,'confirm-action'),undefined);
+  assert.equal(f.find(tree,'dismiss-confirmation').props.label,'Close');await f.press('dismiss-confirmation');assert.equal(f.find(await f.pane(),'project-setup').props.disabled,undefined,'it can be tried again');
+  assert.equal(f.calls.some(call=>call.request?.request.action==='organization-project-setup'),false);
+});
+test('a plan that arrives after leaving the page asks nothing',async()=>{
+  const {register}=await load();const f=projectFixture();register(f.on);await f.emit('session.start');await selectFixtureProject(f);
+  const finish=delayRequest(f,'organization-project-setup-plan');await f.press('project-setup');
+  assert.equal(f.find(await f.pane(),'project-setup').props.label,'Checking…');
+  await f.press('tab-Home');finish();await flush();assert.equal(f.find(await f.pane(),'confirm-action'),undefined);
+  await f.press('tab-Projects');assert.equal(f.find(await f.pane(),'confirm-action'),undefined);
+});
 test('changing environment dismisses project setup and clears the previous workspace',async()=>{
   const {register}=await load();const f=projectFixture();register(f.on);await f.emit('session.start');await selectFixtureProject(f);
   await f.press('project-setup');f.find(await f.pane(),'mcp-environment').props.onSelect(projectId(9));await flush();
@@ -98,6 +116,7 @@ test('changing environment dismisses project setup and clears the previous works
 test('a setup finishing after an environment change never opens the old workspace',async()=>{
   const {register}=await load();const f=projectFixture();register(f.on);await f.emit('session.start');await selectFixtureProject(f);
   const finish=delayRequest(f,'organization-project-setup');await f.press('project-setup');await f.press('confirm-action');
+  const working=JSON.stringify(await f.pane());assert.match(working,/Setting up Rates research…/);assert.ok(working.includes('"/repos/acme/organization-projects/planned"'));assert.equal(f.find(await f.pane(),'project-setup'),undefined);
   f.find(await f.pane(),'mcp-environment').props.onSelect(projectId(9));await flush();finish();await flush();
   assert.equal(f.calls.some(call=>call.request?.request.action==='open-project-workspace'),false);
   assert.equal(f.find(await f.pane(),'project-open-local'),undefined);
@@ -116,7 +135,19 @@ const ELEMENT_PROPS = Object.fromEntries(Object.entries({
   Box: 'key hover position top left right bottom anchor flexDirection flexGrow flexShrink flexWrap alignItems alignSelf justifyContent gap columnGap rowGap width height minWidth minHeight margin marginX marginY marginTop marginBottom marginLeft marginRight padding paddingX paddingY paddingTop paddingBottom paddingLeft paddingRight borderStyle borderColor borderDimColor backgroundColor overflow overflowX overflowY display mono blur',
 }).map(([type, names]) => [type, new Set(['key', 'children', ...names.split(' ')])]));
 
+/** Devtools' plan of a setup, for a fixture that does not answer it: the folder is not one the pane could build itself. */
+function planned(respond) {
+  return domain => {
+    const q = domain.request, answer = respond(domain);
+    if (!['setup-plan', 'organization-project-setup-plan'].includes(q.action) || answer?.status !== 'success' || Object.keys(answer.data || {}).length) return answer;
+    const project = q.action !== 'setup-plan', folder = project ? '/repos/acme/organization-projects/planned' : `/repos/acme/code-repositories/planned-${q.repositoryUid}`;
+    return success(q.action, { title: `Set up ${project ? 'Rates research' : 'the repository'} locally`, folder, note: project ? 'Your changes in existing folders are kept.' : undefined, facts: project
+      ? [{ label: 'Folder', value: folder }, { label: 'Repositories', value: 'Pricing · main\nCurves · main' }]
+      : [{ label: 'Folder', value: folder }, { label: 'Branch', value: q.branch }, ...(q.install ? [{ label: 'Dependencies', value: 'Installed after cloning' }] : [])] });
+  };
+}
 function fixture(options = {}) {
+  if (options.respond) options = { ...options, respond: planned(options.respond) };
   const stores = options.stores || new Map();
   // `tools` lists the MCP and agent tools; the fixed deployment, release and onboarding tools are recorded in `registered`.
   const hooks = [], calls = [], tools = [], registered = [], timers = [], env = new Map(Object.entries({HOME:'/fixture/home',...(options.env || {})}));
@@ -587,13 +618,11 @@ test('checkouts anywhere on disk are matched by Git identity: the session folder
 
   // A repository with no known copy says where the pane looked and offers the folder you already have.
   await f.press('code-back');
-  assert.equal(f.find(await f.pane(), 'setup-repository-repo-2').props.label, 'Clone');
+  assert.equal(f.find(await f.pane(), 'setup-repository-repo-2').props.label, 'Set up');
   await f.press('setup-repository-repo-2'); tree = await f.pane();
   const page = JSON.stringify(tree);
   assert.match(page, /No copy found in \/repos\/acme\/code-repositories, in this session's folder or in folders you opened here\./);
-  assert.doesNotMatch(page, /not on this computer|Set up/);
-  assert.equal(f.find(tree, 'setup').props.label, 'Clone');
-  assert.match(page, /\/repos\/acme\/code-repositories\/ontology-repo-2/, 'the clone destination is the canonical folder');
+  assert.equal(f.find(tree, 'setup').props.label, 'Set up locally');
   f.pick('/elsewhere/ontology'); await f.press('code-use-folder');
   assert.equal(f.requests('pick-folder').at(-1).purpose, 'repository');
   tree = await f.pane();
@@ -625,7 +654,7 @@ test('checkouts anywhere on disk are matched by Git identity: the session folder
   assert.deepEqual(stores.get('repository-folders'), { [backend]: { 'repo-1': '/work/repo' } });
 });
 
-test('Clone always targets the repository whose page is open, even after the session folder was checked elsewhere', async () => {
+test('setup always targets the repository whose page is open, even after the session folder was checked elsewhere', async () => {
   const { register } = await load(); const f = checkoutFixture(new Map()); register(f.on); await f.emit('session.start');
   await f.openWorkspace(); await f.field('baseDir', '/repos'); await f.press('tab-Code');
   await f.press('setup-repository-repo-2');
@@ -633,7 +662,10 @@ test('Clone always targets the repository whose page is open, even after the ses
   await f.press('tab-Home'); await f.press('home-status');
   assert.equal(f.requests('status').at(-1).root, '/work/repo');
   await f.press('tab-Code'); await f.press('setup');
-  assert.match(f.find(await f.pane(), 'confirm-action') && JSON.stringify(await f.pane()), /Clone branch main into \/repos\/acme\/code-repositories\/ontology-repo-2\./);
+  const planned = f.requests('setup-plan'); assert.equal(planned.length, 1);
+  assert.deepEqual([planned[0].repositoryUid, planned[0].branch, planned[0].baseDir, planned[0].install], ['repo-2', 'main', '/repos', false]);
+  assert.match(f.find(await f.pane(), 'confirm-action') && JSON.stringify(await f.pane()), /"\/repos\/acme\/code-repositories\/planned-repo-2"/, 'the confirmation shows the whole path');
+  assert.equal(f.requests('setup').length, 0, 'nothing runs before the person confirms');
   await f.press('confirm-action');
   const clone = f.requests('setup').at(-1);
   assert.equal(clone.repositoryUid, 'repo-2'); assert.equal(clone.branch, 'main'); assert.equal(clone.baseDir, '/repos');
@@ -1437,26 +1469,26 @@ test('setup displays streamed progress, prevents duplicates, and retains target-
   const setup = f.find(await f.pane(), 'setup').props.onPress;
   await f.press('setup'); await f.press('confirm-action');
   let tree = await f.pane();
-  assert.match(JSON.stringify(tree), /Cloning Repo a/);
-  assert.equal(f.find(tree, 'setup').props.disabled, true);
+  assert.match(JSON.stringify(tree), /Setting up Repo a…/); assert.match(JSON.stringify(tree), /Cloning Repo a/);
+  assert.ok(JSON.stringify(tree).includes('"/repos/acme/code-repositories/planned-a"'), 'the folder stays on screen while it runs');
+  assert.equal(f.find(tree, 'setup'), undefined, 'the choices give way to the running setup');
   setup(); await flush(); assert.equal(f.find(await f.pane(), 'confirm-action'), undefined);
   assert.equal(f.calls.filter(c => c.request?.request.action === 'setup').length, 1);
-  await f.press('tab-Settings'); assert.match(JSON.stringify(await f.pane()), /Cloning Repo a · main: Cloning Repo a/);
+  await f.press('tab-Settings'); assert.match(JSON.stringify(await f.pane()), /Setting up Repo a · main: Cloning Repo a/);
   await f.press('tab-Code'); await f.press('code-back'); await f.press('setup-repository-b');
-  tree = await f.pane(); assert.doesNotMatch(JSON.stringify(f.find(tree, 'setup')), /Cloning…/);
-  assert.match(JSON.stringify(tree), /Cloning Repo a · main/, 'another repository still shows the running clone in the header');
+  tree = await f.pane(); assert.doesNotMatch(JSON.stringify(f.find(tree, 'setup')), /Setting up…/);
+  assert.match(JSON.stringify(tree), /Setting up Repo a · main/, 'another repository still shows the running setup in the header');
   await f.press('code-back'); await f.press('setup-repository-a');
-  f.find(await f.pane(), 'repository-branch').props.onSelect('main'); await flush();
-  assert.match(JSON.stringify(await f.pane()), /Cloning Repo a/);
+  assert.match(JSON.stringify(await f.pane()), /Setting up Repo a…/); assert.match(JSON.stringify(await f.pane()), /Cloning Repo a/);
   f.finishSetup(success('setup',{root:'/repos/a'})); await flush();
-  tree = await f.pane(); assert.match(JSON.stringify(tree), /Clone completed/);
+  tree = await f.pane(); assert.match(JSON.stringify(tree), /Setup completed/);
   assert.ok(f.find(tree, 'setup-open')); assert.equal(f.find(tree, 'cancel-setup'), undefined);
 });
 
 test('setup failure and cancellation release controls and never retry the operation automatically', async () => {
   for (const cancelled of [false, true]) {
     const f = await setupFixture(); await f.press('toggle-setup-install'); await f.press('setup');
-    assert.match(JSON.stringify(await f.pane()), /install its dependencies/);
+    assert.match(JSON.stringify(await f.pane()), /Installed after cloning/);
     await f.press('confirm-action');
     assert.equal(f.calls.find(c => c.request?.request.action === 'setup').request.request.install, true);
     if (cancelled) await f.press('cancel-setup');
@@ -1465,7 +1497,7 @@ test('setup failure and cancellation release controls and never retry the operat
       await flush();
     }
     const tree = await f.pane();
-    assert.match(JSON.stringify(tree), cancelled ? /Clone cancelled/ : /The cloned folder remains/);
+    assert.match(JSON.stringify(tree), cancelled ? /Setup cancelled/ : /The cloned folder remains/);
     assert.equal(!!f.find(tree, 'setup').props.disabled, false);
     assert.equal(f.calls.filter(c => c.request?.request.action === 'setup').length, 1);
   }

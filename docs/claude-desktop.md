@@ -327,11 +327,14 @@ repository's name and stands for it, so the repository is not listed twice.
 
 A repository with no known copy says where the pane looked and offers **Open existing
 folder…** for a checkout elsewhere; choosing a folder of another repository, or of none,
-opens it and says so. Its **Clone** card shows the branch (a single available branch is
-selected automatically), the destination and an optional **Install dependencies after
-cloning** toggle. Cloning uses the canonical
+opens it and says so. Its **Set up locally** card has the branch (a single available
+branch is selected automatically) and an optional **Install dependencies after setup**
+toggle. **Set up locally** then asks first, in the place of that card: the confirmation is
+devtools' own plan of the setup, with the full path of the folder, and reads the same in
+the Codex plugin. What would refuse the setup is said there, before anything changes. Once
+confirmed, the same place says **Setting up…** with the folder and progress until it ends. Cloning uses the canonical
 `<base>/<organization>/code-repositories/<name>-<uid>` layout and repository SSH identity.
-It shows its streamed progress beside the disabled Clone button immediately after
+It shows its streamed progress immediately after
 confirmation, can be cancelled there, stays visible in the header while you work elsewhere,
 and reports completion or failure; a successful clone reopens the same repository as a local
 detail. Retry is explicit and never replays automatically.
@@ -450,7 +453,9 @@ the authorized GitHub repository/branch. **Open in Command Center** appears only
 is set; setting up a project never needs it.
 An inaccessible parent repository does not hide an otherwise visible project branch.
 
-**Set up project locally** reviews the selected project, then:
+**Set up locally** on a project first shows the full path of the project's folder, the
+repositories and branches that go in it and, when some are still to be cloned, the folder of
+the shared copies. Once you confirm, it:
 
 1. Prepares any missing ordinary repositories using existing setup and deploy keys.
 2. Creates or reuses the project's container,

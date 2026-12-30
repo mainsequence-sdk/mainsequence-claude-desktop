@@ -1,8 +1,8 @@
 import { TABS, clean, record, rows, resultText, mcpDisplayName, basename, setupKey, deployTarget, allOperations, signInWaiting,
-  sameUid, repositoryForPath, localPathFor, organizationRoot, cloneDestination } from './model.mjs';
+  sameUid, repositoryForPath, localPathFor, organizationRoot } from './model.mjs';
 import { primitives, OPERATION_STATUS, OPERATION_KIND } from './primitives.mjs';
 import { renderAgents } from './agentView.mjs';
-import { renderProjects } from './projectView.mjs';
+import { renderProjects, setupProgress } from './projectView.mjs';
 import { renderDeployCard, renderDeployments, renderHomeDeployLine } from './deploymentView.mjs';
 import { renderReleases } from './releaseView.mjs';
 import { renderTutorials, renderTutorialCard } from './onboardingView.mjs';
@@ -167,7 +167,7 @@ export function renderPane(ui, state, actions, options = {}) {
     blocker,
     state.tab !== 'Activity' && runningSetups.some(op => op.setupTarget !== pageSetup)
       ? column(runningSetups.filter(op => op.setupTarget !== pageSetup).map(op =>
-      inline([status('warning', `Cloning ${op.context}: ${op.progress}`), button(`show-setup-activity-${op.id}`, 'View progress', () => actions.tab('Activity'), { plain: true, dim: true })], { flexWrap: 'wrap' })), { gap: 0 }) : null,
+      inline([status('warning', `Setting up ${op.context}: ${op.progress}`), button(`show-setup-activity-${op.id}`, 'View progress', () => actions.tab('Activity'), { plain: true, dim: true })], { flexWrap: 'wrap' })), { gap: 0 }) : null,
     // Node.js is got ready once, before the first worker runs: shown only while it downloads, or when it could not.
     state.runtimeNotice && status('warning', state.runtimeNotice),
     state.runtimeProblem && inline([status('error', state.runtimeProblem), button('runtime-retry', 'Try again', actions.retryRuntime, { plain: true })], { flexWrap: 'wrap' }),
@@ -179,11 +179,15 @@ export function renderPane(ui, state, actions, options = {}) {
   const page = body => Box({ flexDirection: 'column', gap: 1, padding: 1, children: [header, ...body.filter(Boolean)] });
   if (!state.booted) return page([muted('Loading MainSequence…')]);
   if (!state.ready) return page([card('Update required', [text('Update Claude Desktop to use MainSequence in a local Code session.')])]);
-  // A pending confirmation sits above the view it belongs to; the header and navigation stay.
+  // A pending confirmation sits above the view it belongs to; a setup's takes the place of the choices it was made from.
   const confirmation = state.confirmation && Box({ flexDirection: 'column', gap: 1, paddingX: 1, paddingY: 1, borderStyle: 'round', borderColor: 'warning', children: [
     title(state.confirmation.title),
-    state.confirmation.detail.split('\n').length > 3 ? Code({ source: clean(state.confirmation.detail), language: 'text', wrap: 'wrap' }) : text(state.confirmation.detail, { wrap: 'wrap' }),
-    buttons([button('confirm-action', 'Confirm', actions.accept, { primary: true }), button('dismiss-confirmation', 'Cancel', actions.dismiss)]),
+    // Each value goes under its label: a full path is never cut or squeezed beside it.
+    ...rows(state.confirmation.facts).map(fact => column([caption(fact.label), ...String(fact.value).split('\n').map(line => text(line, { wrap: 'wrap' }))], { gap: 0 })),
+    !state.confirmation.detail ? null : state.confirmation.detail.split('\n').length > 3 ? Code({ source: clean(state.confirmation.detail), language: 'text', wrap: 'wrap' })
+      : state.confirmation.facts ? caption(state.confirmation.detail) : text(state.confirmation.detail, { wrap: 'wrap' }),
+    buttons([!state.confirmation.refused && button('confirm-action', 'Confirm', actions.accept, { primary: true }),
+      button('dismiss-confirmation', state.confirmation.refused ? 'Close' : 'Cancel', actions.dismiss)]),
   ] });
   const gated = blocker && (signedOut || (['Projects', 'Agents', 'Tools', 'Releases'].includes(state.tab) && !f.mcpEnvironment));
   let body = null;
@@ -227,9 +231,9 @@ export function renderPane(ui, state, actions, options = {}) {
     ]);
   }
 
-  if (state.tab === 'Code') body = renderCode(p, state, actions, { dev, project, mut, busy, gated, environment });
+  if (state.tab === 'Code') body = renderCode(p, state, actions, { dev, project, mut, busy, gated, environment, confirmation });
 
-  if (state.tab === 'Projects') body = gated ? null : renderProjects(ui, state, actions);
+  if (state.tab === 'Projects') body = gated ? null : renderProjects(ui, state, actions, confirmation);
   if (state.tab === 'Agents') body = gated ? null : renderAgents(ui, state, actions);
   if (state.tab === 'Tools') body = gated ? null : renderTools(p, state, actions, { dev, mut, busy, environment });
   if (state.tab === 'Releases') body = gated || !f.mcpEnvironment ? null : renderReleases(p, state, actions, { environment, target: deployTarget(state, { root: state.cwd }) });
@@ -300,10 +304,10 @@ export function renderPane(ui, state, actions, options = {}) {
       ]),
     ]);
   }
-  return page([confirmation, Box({ key: 'section-content', children: [body].filter(Boolean) })]);
+  return page([state.confirmation?.setup ? null : confirmation, Box({ key: 'section-content', children: [body].filter(Boolean) })]);
 }
 
-function renderCode(p, state, actions, { dev, project, mut, busy, gated, environment }) {
+function renderCode(p, state, actions, { dev, project, mut, busy, gated, environment, confirmation }) {
   const { Code, text, muted, caption, heading, title, status, column, inline, buttons, line, card, button, toggle, input, select, row, badge, result, empty } = p;
   const f = state.fields;
   // Deployments are remote state drawn in place of the Code body: the environment-wide list or one run.
@@ -323,27 +327,28 @@ function renderCode(p, state, actions, { dev, project, mut, busy, gated, environ
       const name = selected?.code_repository_name || selected?.name || detail.repositoryUid;
       const setup = allOperations(state).findLast(op => op.setupTarget === setupKey({ ...f, repositoryUid: detail.repositoryUid }));
       const settingUp = setup?.status === 'running';
-      const searched = organizationRoot(state) || f.baseDir;
+      const searched = organizationRoot(state) || f.baseDir, key = setupKey({ ...f, repositoryUid: detail.repositoryUid });
+      const checking = state.planning?.key === key, asking = state.confirmation?.setup === key;
+      // One thing at a time: the choices, then what to confirm, then the setup itself.
+      if (asking || settingUp) return column([back, heading(name), caption(selected ? typeLabel(selected) : 'Repository'), asking ? confirmation : setupProgress(p, state, actions, setup, name, key)]);
       return column([back, heading(name), caption(selected ? typeLabel(selected) : 'Repository'),
         card('On this computer', [
           text(searched ? `No copy found in ${searched}, in this session's folder or in folders you opened here.` : "No copy found in this session's folder or in folders you opened here.", { wrap: 'wrap' }),
           caption('Already checked out somewhere else? Open that folder: it is matched to this repository by its Git remote and branch.'),
           buttons([button('code-use-folder', 'Open existing folder…', () => actions.openFolder(detail.repositoryUid), { plain: true })]),
         ]),
-        card('Clone', [
+        card('Set up locally', [
           select('repository-branch', 'Branch', branches, f.branch, value => actions.field('branch', value)),
-          !branches.length && muted('This repository has no registered branches to clone yet.'),
-          line('Destination', cloneDestination(state, selected) || f.baseDir || 'Choose a repositories folder in Settings'),
-          toggle('setup-install', state.expanded['setup-install'] ? 'Install dependencies after cloning' : 'Install dependencies after cloning (off)'),
-          buttons([button('setup', settingUp ? 'Cloning…' : 'Clone', () => actions.setup(!!state.expanded['setup-install']),
-            { primary: true, available: !!f.branch && !!f.baseDir && !settingUp, reason: settingUp ? '' : !f.baseDir ? 'Choose a repositories folder first.' : !f.branch ? 'Choose a branch first.' : '' })]),
+          !branches.length && muted('This repository has no registered branches to set up yet.'),
+          toggle('setup-install', state.expanded['setup-install'] ? 'Install dependencies after setup' : 'Install dependencies after setup (off)'),
+          buttons([button('setup', checking ? 'Checking…' : 'Set up locally', () => actions.setup(!!state.expanded['setup-install']),
+            { primary: true, available: !!f.branch && !!f.baseDir && !checking, reason: !f.baseDir ? 'Choose a repositories folder first.' : !f.branch ? 'Choose a branch first.' : '' })]),
           setup && column([
-            status(settingUp ? 'warning' : setup.status === 'success' ? 'success' : setup.status === 'cancelled' ? 'info' : 'error',
-              settingUp ? 'Cloning into the repositories folder…' : setup.status === 'success' ? 'Clone completed' : setup.status === 'cancelled' ? 'Clone cancelled' : 'Clone failed'),
+            status(setup.status === 'success' ? 'success' : setup.status === 'cancelled' ? 'info' : 'error',
+              setup.status === 'success' ? 'Setup completed' : setup.status === 'cancelled' ? 'Setup cancelled' : 'Setup failed'),
             caption(setup.context), text(setup.progress, { wrap: 'wrap' }),
-            settingUp && !setup.remote && button('cancel-setup', setup.cancelled ? 'Cancelling…' : 'Cancel clone', () => actions.cancel(setup.id), { plain: true, available: !setup.cancelled }),
             setup.result?.effects && status('warning', setup.result.effects.message),
-            setup.status === 'failure' && caption('Review the error and any partial changes before cloning again.'),
+            setup.status === 'failure' && caption('Review the error and any partial changes before setting it up again.'),
             setup.result?.data?.root && button('setup-open', 'Open local repository', () => actions.openCode({ root: setup.result.data.root, repositoryUid: detail.repositoryUid }), { primary: true }),
             button('setup-activity', 'View activity', () => actions.tab('Activity'), { plain: true, dim: true }),
           ], { gap: 0 }),
@@ -445,7 +450,7 @@ function renderCode(p, state, actions, { dev, project, mut, busy, gated, environ
     gated ? null : state.results['projects.local-repositories']?.status === 'failure' && status('warning', state.results['projects.local-repositories'].summary),
     ...items.map(item => row(item.key, [inline([title(item.name), item.local && badge('Local', 'success')]), caption(item.meta)], [
       item.local ? button(`open-${item.key}`, 'Open', () => actions.openCode({ root: item.local, repositoryUid: item.uid }), { plain: true })
-        : button(`setup-${item.key}`, 'Clone', () => actions.openCode({ repositoryUid: item.uid }), { primary: true })])),
+        : button(`setup-${item.key}`, 'Set up', () => actions.openCode({ repositoryUid: item.uid }), { primary: true })])),
     !gated && listed?.status === 'success' && !items.length && empty(search ? 'No matching repositories' : state.codeFilter === 'local' ? 'No local copies yet' : 'No repositories', search ? 'Try another search.' : 'Repositories available to your account appear here.'),
     !gated && !listed && !state.repositoriesLoading && empty('Repositories', 'Load the repositories available to your MainSequence account.', [button('code-load', 'Load repositories', actions.refreshRepositories, { primary: true })]),
   ]);

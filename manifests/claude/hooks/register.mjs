@@ -1,6 +1,6 @@
 import { VIEWS, PANE, initialState, meetsVersion, clean, record, rows, request, actionOptions, fail, publicValue, mcpDisplayName, setupKey, agentHandle, deployTarget,
   basename, SHARED_SETTINGS, SEARCH_FIELDS, viewSnapshot, activityEntry, publishedOperation, remoteOperations, allOperations, ACTIVITY_KEEP_MS, loginNotice, LOGIN_WARN_MS, signInWaiting, workerFailure, LAUNCHER, WINDOWS_LAUNCHER, runtimeChoice, chosenNode, runtimeProblem,
-  repositoryForPath, localPathFor, registeredBranches, cloneDestination, sameUid } from './model.mjs';
+  repositoryForPath, localPathFor, registeredBranches, sameUid } from './model.mjs';
 import { renderPane, renderRecovery, renderLoginBand, renderTutorialBand } from './view.mjs';
 import { heldChecklist, currentStep, renderTutorialMark } from './onboardingView.mjs';
 import { EMBLEM } from './branding.mjs';
@@ -79,7 +79,7 @@ function ensureBoot($, state, e) {
 
 function operationTitle(action) {
   return ({ 'workspace-folder': 'Save repositories folder', 'auth-status': 'Check MainSequence connection', login: 'Sign in to MainSequence', logout: 'Sign out of MainSequence',
-    'refresh-token': 'Renew MainSequence session', repositories: 'Refresh code repositories', setup: 'Clone repository',
+    'refresh-token': 'Renew MainSequence session', repositories: 'Refresh code repositories', setup: 'Set up repository locally',
     status: 'Check repository status', sync: 'Sync dependencies', install: 'Install dependencies', 'sdk-status': 'Check SDK',
     'mcp-discover': 'Find MCPs', 'mcp-list': 'Refresh MCP connections', 'mcp-add': 'Connect MCP',
     'mcp-remove': 'Disconnect MCP', 'mcp-tools': 'Read MCP tools', 'mcp-call': 'Call MCP tool', 'mcp-catalog': 'Register MCP tools', 'mcp-tool-call': 'Call MCP tool',
@@ -131,7 +131,7 @@ async function execute($, state, domain, quiet = false, observer = {}) {
   // Session results depend on the backend alone: an environment or folder change while
   // the sign-in check is in flight must not discard it.
   const current = domain.scope === 'devtools' && sessionActions.has(action) ? backend === state.fields.backend : contextRevision === state.contextRevision;
-  if (current && currentMcp && !state.closed && !action.startsWith('organization-project') && !['agents-list', 'agent-get', 'agent-icons', 'mcp-catalog', 'mcp-tool-call', 'plugin-version', 'plugin-update', ...ONBOARDING_ACTIONS, ...DEPLOY_ACTIONS].includes(action)) state.results[`${domain.scope}.${action}`] = publicResult;
+  if (current && currentMcp && !state.closed && !action.startsWith('organization-project') && !['setup-plan', 'agents-list', 'agent-get', 'agent-icons', 'mcp-catalog', 'mcp-tool-call', 'plugin-version', 'plugin-update', ...ONBOARDING_ACTIONS, ...DEPLOY_ACTIONS].includes(action)) state.results[`${domain.scope}.${action}`] = publicResult;
   if (LOGIN_FAILURES.has(result.error?.code) && action !== 'auth-status' && !state.closed) void recheckLogin($, state);
   if (action === 'auth-status' && current && !state.closed) void watchLogin($, state).catch(() => {});
   if (!quiet) update($);
@@ -545,16 +545,16 @@ function actionsFor($, state) {
     retryPane: () => { state.paneFault = null; update($); if (!state.booted) background(ensureBoot($, state, { surface: 'desktop' })); },
     selectPage: (key, page) => { state.selectPages[key] = page; update($); },
     setup: install => {
-      // Clone the repository whose page is open, whatever other folders were checked meanwhile.
+      // Set up the repository whose page is open, whatever other folders were checked meanwhile.
       const repositoryUid = state.codeDetail && !state.codeDetail.root ? state.codeDetail.repositoryUid : '';
       if (!repositoryUid || [...state.running.values()].some(op => op.setupTarget === setupKey({ ...state.fields, repositoryUid }))) return;
       let input;
       try { input = devRequest(state, 'setup', { install: !!install, repositoryUid }).request; } catch { return; }
       const repository = rows(state.results['devtools.repositories']?.data).find(row => sameUid(row.uid, input.repositoryUid));
-      state.confirmation = { title: install ? 'Clone and install repository' : 'Clone repository',
-        detail: `Clone branch ${input.branch} into ${cloneDestination(state, repository) || input.baseDir}${install ? ' and install its dependencies' : ''}.`,
-        callback: () => runDev($, state, 'setup', input) };
-      update($);
+      const { action: _, ...plan } = input;
+      background(reviewSetup($, state, { key: setupKey(input), name: repository?.code_repository_name || repository?.name || 'repository', action: 'setup-plan', input: plan,
+        still: () => state.tab === 'Code' && !state.codeDetail?.root && sameUid(state.codeDetail?.repositoryUid, repositoryUid) && state.fields.branch === input.branch && state.fields.baseDir === input.baseDir,
+        run: () => runDev($, state, 'setup', input) }));
     },
     tab: tab => selectTab($, state, tab),
     onboarding: (stepKey, action) => background(onboardingAction($, state, stepKey, action)),
@@ -1098,7 +1098,7 @@ async function identifyFolder($, state, root) {
 async function identifyStatusFolder($, state, result) {
   const requested = state.fields.root || state.cwd, revision = state.contextRevision, backend = state.fields.backend.trim();
   if (result?.status !== 'success') {
-    // A saved folder that disappeared is forgotten; the repository offers Clone again.
+    // A saved folder that disappeared is forgotten; the repository offers Set up again.
     if (result?.error?.code === 'PROJECT_NOT_FOUND' && Object.values(record(state.localFolders[backend])).includes(requested)) await forgetFolders($, state, backend, [requested]);
     return;
   }
@@ -1161,12 +1161,29 @@ async function openProjectLink($, state, target, branchUid) {
     environmentUid: state.fields.mcpEnvironment, projectUid: state.selectedProject, target, branchUid, commandCenterUrl: state.fields.commandCenterUrl }));
   if (!state.closed && revision === state.projectDetailRevision && selection === context(state) && result.status !== 'success') { state.projectError = result.summary; update($); }
 }
+/**
+ * Asks before a local setup with devtools' own plan of it: every folder by its full path, in the words every
+ * MainSequence plugin shows. What refuses the setup is said here, before there is anything to confirm.
+ */
+async function reviewSetup($, state, { key, name, action, input, still, run }) {
+  if (state.planning?.key === key) return;
+  const ticket = state.planning = { key }; state.confirmation = null; update($);
+  try {
+    const result = await execute($, state, request('devtools', action, input), true);
+    if (state.closed || state.planning !== ticket || !still()) return;
+    const plan = record(result.data);
+    state.confirmation = result.status === 'success' && plan.folder && rows(plan.facts).length
+      ? { setup: key, title: plan.title, facts: rows(plan.facts), detail: plan.note || '', callback: () => { state.setupFolders[key] = plan.folder; return run(); } }
+      : { setup: key, title: `Set up ${name} locally`, detail: result.status === 'success' ? 'The folders of this setup could not be read.' : result.summary, refused: true };
+  } finally { if (state.planning === ticket) { state.planning = null; update($); } }
+}
 function confirmOrganizationSetup($, state) {
   if (!state.projectDetail || state.projectSetupRunning || !state.fields.baseDir) return;
   const revision = state.projectDetailRevision, selection = context(state);
   const input = { backend: state.fields.backend, environmentUid: state.fields.mcpEnvironment, projectUid: state.selectedProject, baseDir: state.fields.baseDir };
-  state.confirmation = { title: 'Set up project locally', detail: `Prepare missing repositories, create or reuse ${state.projectDetail.project.name}'s local Claude workspace under ${input.baseDir}, and select each assigned branch. Existing changes are preserved.`,
-    callback: async () => {
+  void reviewSetup($, state, { key: input.projectUid, name: state.projectDetail.project.name, action: 'organization-project-setup-plan', input,
+    still: () => state.tab === 'Projects' && selection === context(state) && revision === state.projectDetailRevision && input.baseDir === state.fields.baseDir,
+    run: async () => {
       if (state.closed || selection !== context(state) || revision !== state.projectDetailRevision || input.baseDir !== state.fields.baseDir) return;
       state.projectSetupRunning = true; state.projectOpenMessage = ''; update($);
       try {
@@ -1175,8 +1192,7 @@ function confirmOrganizationSetup($, state) {
         state.results['devtools.organization-project-setup'] = publicValue(result);
         if (result.status === 'success') { void signal($, state, 'repositories').catch(() => {}); state.projectWorkspace = result.data; await openOrganizationWorkspace($, state); }
       } finally { if (revision === state.projectDetailRevision) { state.projectSetupRunning = false; update($); } }
-    } };
-  update($);
+    } }).catch(() => {});
 }
 async function openOrganizationWorkspace($, state) {
   const workspace = state.projectWorkspace;

@@ -1,5 +1,7 @@
 import { test, expect, mock } from 'claude-code/testing';
 
+/** A folder too long for one line of the pane: it is shown whole. */
+const FOLDER = '/fixture/repositories-of-the-analyst/main-sequence-workbench/fixture-organization/code-repositories/research-00000000-0000-4000-8000-000000000003';
 test('large MCP catalogs remain usable within the native Select limit', async ($, on) => {
   const clock = mock.clock(on, {now:1000}); mock.store(on); mock.env(on, {HOME:'/fixture/user'});
   on('session.cwd', () => ({value:'/fixture/project'}));
@@ -59,7 +61,8 @@ test('setup keeps progress beside disabled controls across native pane remounts'
       return {value:{code:0,signal:null}};
     }
     const data = q.action === 'repositories' ? [{uid:'repo-1',code_repository_name:'Research',branches:[{repository_branch:'main'}]}]
-      : q.action === 'local-repositories' ? [] : q.action === 'workspace-preferences' ? {backend:'https://fixture.example',baseDir:'/fixture/repos'} : {};
+      : q.action === 'local-repositories' ? [] : q.action === 'workspace-preferences' ? {backend:'https://fixture.example',baseDir:'/fixture/repos'}
+      : q.action === 'setup-plan' ? {title:'Set up Research locally',folder:FOLDER,facts:[{label:'Folder',value:FOLDER},{label:'Branch',value:'main'}]} : {};
     yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Ready',data}})+'\n'};
     return {value:{code:0,signal:null}};
   });
@@ -67,21 +70,24 @@ test('setup keeps progress beside disabled controls across native pane remounts'
   let ui = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
   await clock.settle(); await ui.press({key:'tab-Code'}); await clock.settle();
   await ui.press({key:'setup-repository-repo-1'}); await clock.settle();
-  await ui.press({key:'setup'}); await ui.press({key:'confirm-action'}); await clock.settle();
+  await ui.press({key:'setup'}); await clock.settle();
+  expect(await ui.find({type:'Text',text:FOLDER}), 'the confirmation shows the whole path').toBeDefined();
+  expect(await ui.find({key:'setup'})).toBeUndefined(); expect(setups).toBe(0);
+  await ui.press({key:'confirm-action'}); await clock.settle();
   expect(await ui.find({type:'Text',text:'Cloning the registered repository branch…'})).toBeDefined();
-  expect(await ui.find({key:'setup'})).toBeDefined();
+  expect(await ui.find({type:'Text',text:'Setting up Research…'})).toBeDefined(); expect(await ui.find({type:'Text',text:FOLDER})).toBeDefined();
   await ui.unmount();
   ui = await $.ui.mount({plugin:'mainsequence',surface:'desktop',component:'Pane',requestId:'mainsequence',props:{}});
   expect(await ui.find({type:'Text',text:'Cloning the registered repository branch…'})).toBeDefined();
   await ui.press({key:'tab-Settings'});
   expect(await ui.find({type:'Button',text:'View progress'})).toBeDefined();
   await ui.press({key:'tab-Code'}); await ui.press({key:'cancel-setup'}); await clock.settle();
-  expect(await ui.find({type:'Text',text:'Clone cancelled'})).toBeDefined();
+  expect(await ui.find({type:'Text',text:'Setup cancelled'})).toBeDefined();
   expect(setups).toBe(1);
   await ui.unmount();
 });
 
-test('Code lists the session folder as the repository it is a checkout of and offers Clone only for the rest', async ($, on) => {
+test('Code lists the session folder as the repository it is a checkout of and offers setup only for the rest', async ($, on) => {
   const clock = mock.clock(on, {now:1000}); mock.store(on); mock.env(on, {HOME:'/fixture/user'});
   on('session.cwd', () => ({value:'/fixture/elsewhere/pricing'}));
   on('session.id', () => ({value:'code-identity'}));
@@ -109,8 +115,8 @@ test('Code lists the session folder as the repository it is a checkout of and of
   expect(requests.find(q => q.action === 'identify-folder')?.branches).toEqual(['main']);
   expect(await ui.find({key:'code-session'})).toBeDefined();
   expect(await ui.find({type:'Text',text:'Pricing'}), 'the session row names its repository').toBeDefined();
-  expect(await ui.find({key:'setup-repository-repo-1'}), 'a local repository is not offered for cloning').toBeUndefined();
-  expect(await ui.find({type:'Button',text:'Clone'})).toBeDefined();
+  expect(await ui.find({key:'setup-repository-repo-1'}), 'a local repository is not offered for setup').toBeUndefined();
+  expect(await ui.find({type:'Button',text:'Set up'})).toBeDefined();
   await ui.press({key:'setup-repository-repo-2'}); await clock.settle();
   expect(await ui.find({type:'Button',text:'Open existing folder…'})).toBeDefined();
   expect(await ui.find({type:'Text',text:'Ontology'})).toBeDefined();
@@ -135,6 +141,7 @@ test('Projects renders native branch links and confirms local setup before openi
     if(q.action==='mcp-list'||q.action==='mcp-discover')data=[];
     if(q.action==='organization-projects')data={results:[project],count:1,limit:25,offset:0};
     if(q.action==='organization-project')data={project,branches:[{uid:id(4),code_repository_uid:id(3),code_repository_name:'Pricing',repository_branch:'develop',is_initialized:true}]};
+    if(q.action==='organization-project-setup-plan')data={title:'Set up Rates project locally',folder:'/fixture/repos/project',note:'Your changes in existing folders are kept.',facts:[{label:'Folder',value:'/fixture/repos/project'},{label:'Repositories',value:'Pricing · develop\nCurves · main'}]};
     if(['organization-project-setup','read-project-workspace'].includes(q.action))data={root:'/fixture/repos/project',backend:'https://fixture.example',name:'Rates project',projectUid:id(1),environmentUid:id(2),repositories:[{repositoryUid:id(3),branchUid:id(4),name:'Pricing',path:'/fixture/repos/repositories/Pricing',branch:'develop'}]};
     yield {stream:'stdout',text:JSON.stringify({type:'result',id:envelope.id,result:{schemaVersion:1,action:q.action,status:'success',summary:'Fixture complete',data}})+'\n'};
     return {value:{code:0,signal:null}};
@@ -145,7 +152,7 @@ test('Projects renders native branch links and confirms local setup before openi
   await ui.press({key:`project-${id(1)}`});await clock.settle();expect(await ui.find({key:`project-repository-${id(3)}`})).toBeDefined();
   expect(await ui.find({key:'projects-back'})).toBeDefined();
   await ui.press({key:`project-branch-${id(4)}`});await clock.settle();expect(requests.find(q=>q.action==='organization-project-link').branchUid).toBe(id(4));
-  await ui.press({key:'project-setup'});expect(requests.filter(q=>q.action==='organization-project-setup')).toHaveLength(0);
+  await ui.press({key:'project-setup'});await clock.settle();expect(await ui.find({type:'Text',text:'/fixture/repos/project'})).toBeDefined();expect(await ui.find({type:'Text',text:'Curves · main'})).toBeDefined();expect(requests.filter(q=>q.action==='organization-project-setup')).toHaveLength(0);
   await ui.press({key:'confirm-action'});await clock.settle();expect(requests.find(q=>q.action==='open-project-workspace').root).toBe('/fixture/repos/project');
   expect(await ui.find({key:'project-open-local'})).toBeDefined();await ui.unmount();
 });

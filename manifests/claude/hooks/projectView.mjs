@@ -1,7 +1,17 @@
 import { clean, allOperations } from './model.mjs';
 import { primitives } from './primitives.mjs';
 
-export function renderProjects(ui, state, actions) {
+/** A running setup, in place of the choices it was started from: said from the click until it ends. */
+export function setupProgress(p, state, actions, setup, name, key) {
+  const { card, column, caption, text, button, status } = p, folder = state.setupFolders[key];
+  return card(`Setting up ${name}…`, [
+    folder && caption(folder),
+    status('warning', setup?.progress || 'Starting…'),
+    setup && !setup.remote && button('cancel-setup', setup.cancelled ? 'Cancelling…' : 'Cancel setup', () => actions.cancel(setup.id), { plain: true, available: !setup.cancelled }),
+  ].filter(Boolean));
+}
+
+export function renderProjects(ui, state, actions, confirmation) {
   const p = primitives(ui, state, actions);
   const { Box, Input, text, muted, caption, heading, title, status, column, inline, buttons, button, row, badge, markdown, empty } = p;
   const page = state.projectPage, selected = state.projectDetail;
@@ -14,20 +24,21 @@ export function renderProjects(ui, state, actions) {
       groups.get(branch.code_repository_uid).push(branch);
     }
     const hasCommandCenter = !!state.fields.commandCenterUrl.trim();
-    const canSetup = !!selected.branches.length && !!state.fields.baseDir && !state.projectSetupRunning;
+    const checking = state.planning?.key === selected.project.uid;
+    const canSetup = !!selected.branches.length && !!state.fields.baseDir && !checking;
+    const asking = state.confirmation?.setup === selected.project.uid;
     return column([
       button('projects-back', '← Projects', actions.showProjectList, { plain: true, dim: true }),
       heading(selected.project.name),
       selected.project.description && markdown(selected.project.description),
-      buttons([
+      asking ? confirmation : state.projectSetupRunning ? setupProgress(p, state, actions, setupOp, selected.project.name, selected.project.uid) : buttons([
         state.projectWorkspace ? button('project-open-local', 'Open in Claude', actions.openOrganizationWorkspace, { primary: true }) : null,
-        button('project-setup', state.projectSetupRunning ? 'Setting up…' : state.projectWorkspace ? 'Update local workspace' : 'Set up locally', actions.setupOrganizationProject,
+        button('project-setup', checking ? 'Checking…' : state.projectWorkspace ? 'Update local workspace' : 'Set up locally', actions.setupOrganizationProject,
           { primary: !state.projectWorkspace, available: canSetup, reason: !selected.branches.length ? 'This project has no accessible branches.' : !state.fields.baseDir ? 'Choose a repositories folder in Settings first.' : '' }),
         // Setup never needs Command Center: the link shows only where a Command Center URL is set.
         hasCommandCenter ? button('project-open', 'Open in Command Center', () => actions.projectLink('project'), { plain: true }) : null,
       ]),
       state.projectWorkspace && caption(`Local workspace: ${state.projectWorkspace.root}`),
-      setupOp && status('warning', setupOp.progress),
       operation?.status === 'failure' && status('error', operation.summary),
       operation?.effects && status('warning', operation.effects.message),
       state.projectOpenMessage && status('info', state.projectOpenMessage),
