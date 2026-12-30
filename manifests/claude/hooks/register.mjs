@@ -291,7 +291,7 @@ async function runProject($, state, action, extra = {}) {
   const revision = state.contextRevision;
   const f = state.fields;
   const values = { root: action.startsWith('delete-local') ? state.selectedLocal : f.root || state.cwd,
-    baseDir: f.baseDir, organization: f.organization, ...(f.image ? { image: f.image } : {}), ...(f.platform ? { platform: f.platform } : {}), ...extra };
+    baseDir: f.baseDir, organization: f.organization, ...extra };
   const destination = values.destination; delete values.destination;
   if (action === 'pick-folder') { values.initialPath = f[destination] || state.cwd; values.purpose = destination === 'root' ? 'repository' : 'repositories'; }
   if (action === 'local-repositories') values.repositories = rows(state.results['devtools.repositories']?.data).map(row => ({ uid: row.uid, name: row.code_repository_name || row.name }));
@@ -308,10 +308,6 @@ async function runProject($, state, action, extra = {}) {
   if (action === 'delete-local') void signal($, state, 'repositories').catch(() => {});
   if (action === 'delete-local-preview') state.confirmation = { title: 'Permanently delete local repository', detail: `${data.root}\n${data.warning || ''}`,
     callback: () => runProject($, state, 'delete-local', { ...values, confirmation: data.confirmation }) };
-  if (action === 'docker-preview') state.confirmation = { title: 'Build Docker image', detail: `${data.root}\n${(data.args || []).join(' ')}`,
-    callback: () => runProject($, state, 'docker-build', values) };
-  if (action === 'devcontainer-preview') state.confirmation = { title: 'Write container configuration', detail: `${data.path}\nBefore:\n${data.before || '(absent)'}\nAfter:\n${data.after}`,
-    callback: () => runProject($, state, 'devcontainer-write', { ...values, expectedDigest: data.expectedDigest }) };
   if (action === 'delete-local') { state.selectedLocal = ''; await runProject($, state, 'local-repositories'); }
   update($);
   return result;
@@ -534,7 +530,7 @@ function applyField($, state, key, value) {
   }
   if (key === 'baseDir') { clearOrganizationProjects($, state); state.contextRevision++; state.selectedLocal = ''; delete state.results['projects.local-repositories']; }
   if (key === 'root' || key === 'projectType') { state.contextRevision++; state.confirmation = null; }
-  if (key === 'root' || key === 'projectType' || key === 'backend') { delete state.results['devtools.status']; delete state.results['devtools.sdk-status']; }
+  if (key === 'root' || key === 'projectType' || key === 'backend') { delete state.results['devtools.status']; delete state.results['devtools.sdk-status']; delete state.results['devtools.run-locally']; }
 }
 
 function actionsFor($, state) {
@@ -689,7 +685,7 @@ async function openCode($, state, target, show = true) {
     state.codeDetail = { root: '', repositoryUid }; update($); return;
   }
   const changed = state.fields.root !== target.root;
-  if (changed) { state.contextRevision++; delete state.results['devtools.status']; delete state.results['devtools.sdk-status']; }
+  if (changed) { state.contextRevision++; delete state.results['devtools.status']; delete state.results['devtools.sdk-status']; delete state.results['devtools.run-locally']; }
   state.fields.root = target.root; state.selectedLocal = target.root; state.fields.repositoryUid = repositoryUid;
   if (show) state.codeDetail = { root: target.root, repositoryUid };
   update($);

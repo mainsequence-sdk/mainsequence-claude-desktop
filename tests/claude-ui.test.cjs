@@ -298,14 +298,22 @@ test('native forms run structured actions without model APIs; mutating actions r
   assert.doesNotMatch(tree, /private-error-token/); assert.match(tree, /sync completed/);
 });
 
-test('preview binds the exact container image and digest to the later write', async () => {
-  const { register } = await load(); const f = fixture({ respond: domain => domain.request.action === 'devcontainer-preview'
-    ? success('devcontainer-preview', { path: '/work/repo/.devcontainer/devcontainer.json', before: '{}', after: '{"image":"my:image"}', expectedDigest: 'digest-123' }) : success(domain.request.action, {}) });
-  register(f.on); await f.emit('session.start'); await f.press('tab-Code'); await f.press('code-open-session'); await f.press('toggle-code-container'); await f.field('image', 'my:image');
-  await f.press('devcontainer-preview'); await f.press('confirm-action');
-  const request = f.calls.filter(c => c.request).at(-1).request;
-  assert.equal(request.scope, 'projects'); assert.equal(request.request.action, 'devcontainer-write');
-  assert.equal(request.request.image, 'my:image'); assert.equal(request.request.expectedDigest, 'digest-123');
+test('Pull image and Run locally call the repository SDK through devtools, and the panel builds nothing itself', async () => {
+  const { register } = await load(); const f = fixture({ respond: domain => domain.request.action === 'run-locally'
+    ? success('run-locally', { root: '/work/repo', resources: [{ key: 'daily-prices', kind: 'job' }, { key: 'docs-site', kind: 'static_site' }] }) : success(domain.request.action, {}) });
+  register(f.on); await f.emit('session.start'); await f.press('tab-Code'); await f.press('code-open-session');
+  await f.press('build-docker-env'); await f.press('confirm-action');
+  const pull = f.calls.filter(c => c.request).at(-1).request;
+  assert.equal(pull.scope, 'devtools'); assert.equal(pull.request.action, 'build-docker-env');
+  // No image name, platform or digest is chosen here: the SDK decides the image.
+  for (const key of ['image', 'platform', 'expectedDigest']) assert.equal(key in pull.request, false, key);
+  await f.press('run-locally');
+  const list = f.calls.filter(c => c.request).at(-1).request;
+  assert.equal(list.scope, 'devtools'); assert.equal(list.request.action, 'run-locally'); assert.equal('key' in list.request, false);
+  const tree = JSON.stringify(await f.pane());
+  assert.match(tree, /daily-prices/); assert.match(tree, /Job/); assert.match(tree, /docs-site/); assert.match(tree, /Static site/);
+  assert.match(tree, /mainsequence code-repository run-locally KEY/);
+  assert.doesNotMatch(tree, /Review Docker build|Review container configuration|Container image|Docker platform/);
 });
 
 test('MCP tools register from the shared catalog with devtools\' names, use flattened hook arguments, and confirm each call', async () => {

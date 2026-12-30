@@ -81,6 +81,7 @@ export function renderRecovery(ui, state, actions) {
   ] });
 }
 
+const LOCAL_RUN_KINDS = { job: 'Job', fastapi: 'API', harness_agent: 'Agent', static_site: 'Static site' };
 /** Host-themed Desktop primitives: a status header, one row of sections, and list-to-detail views. */
 export function renderPane(ui, state, actions, options = {}) {
   const p = primitives(ui, state, actions);
@@ -359,6 +360,7 @@ function renderCode(p, state, actions, { dev, project, mut, busy, gated, environ
     const available = action => !Array.isArray(capabilities) || !capabilities.some(c => c.action === action && c.state !== 'available');
     const reason = action => Array.isArray(capabilities) ? capabilities.find(c => c.action === action && c.state !== 'available')?.reason || '' : '';
     const sdk = record(state.results['devtools.sdk-status']?.data);
+    const localRun = rows(record(state.results['devtools.run-locally']?.data).resources);
     const sdkUpdate = available('update-sdk') && sdk.updateSupported === true && sdk.updateAvailable === true;
     const sdkLine = sdk.updateAvailable === true ? ['warning', `${sdk.installed || 'installed'} → ${sdk.latest || 'newer'} available`] : sdk.installed ? ['success', `${sdk.installed} up to date`] : sdk.hint ? ['info', sdk.hint] : null;
     return column([
@@ -393,16 +395,23 @@ function renderCode(p, state, actions, { dev, project, mut, busy, gated, environ
           button('skills-sync', 'Sync skills', mut('Sync repository skills', dev('skills-sync')), { plain: true, available: available('skills-sync') }),
           button('env-cleanup', 'Remove old credentials from .env', mut('Remove old credentials', dev('env-cleanup'), 'Remove migrated MainSequence credentials from the repository environment file.'), { plain: true, available: available('env-cleanup') })]),
       ]),
+      // The repository's SDK decides the image and starts the resource; the panel decides nothing.
+      card('Run on your computer', [
+        caption('Get the image the platform runs this repository’s code on, then start a Job, an API, an Agent or a static site on it the way the platform would, before you push.'),
+        buttons([button('build-docker-env', 'Pull image', mut('Pull image', dev('build-docker-env'), 'Get the image the platform runs this repository’s code on: pull it from the registry of your cloud account with your own access to it, or build it with the platform’s recipe, and write .devcontainer/devcontainer.json. It needs Docker and can take several minutes. Nothing is created or deployed.'), { available: available('build-docker-env'), reason: reason('build-docker-env') }),
+          button('run-locally', 'Run locally', dev('run-locally'), { plain: true, available: available('run-locally'), reason: reason('run-locally') })]),
+        ...(state.results['devtools.run-locally']?.status !== 'success' ? []
+          : localRun.length ? [...localRun.map(item => line(String(item.key), LOCAL_RUN_KINDS[item.kind] || String(item.kind))),
+            caption('To start one, ask Claude to run it in this repository, or run it yourself in the repository folder: mainsequence code-repository run-locally KEY')]
+            : [caption('The workflow files of this repository declare nothing that can be started on this computer.')]),
+      ]),
       card('More', [
         buttons([button('open-folder', 'Open folder', dev('open-folder'), { plain: true, available: available('open-folder') }),
           button('signed-terminal', 'Terminal', mut('Open signed terminal', dev('signed-terminal'), 'Open a terminal with the MainSequence repository environment.'), { plain: true, available: available('signed-terminal'), reason: reason('signed-terminal') }),
           toggle('code-container', 'Containers'),
           state.selectedLocal === local && button('delete-local-preview', 'Delete local copy…', project('delete-local-preview'), { plain: true, dim: true })]),
         state.expanded['code-container'] && column([
-          input('image', 'Container image', 'mainsequence-project:latest'), input('platform', 'Docker platform', 'linux/arm64'),
-          buttons([button('docker-preview', 'Review Docker build', project('docker-preview')),
-            button('devcontainer-preview', 'Review container configuration', project('devcontainer-preview')),
-            button('open-container', 'Open container', project('open-container'), { plain: true })]),
+          buttons([button('open-container', 'Open container', project('open-container'), { plain: true })]),
           result('projects.open-container'),
         ]),
       ]),

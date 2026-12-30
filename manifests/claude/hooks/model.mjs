@@ -44,7 +44,7 @@ export function viewSnapshot(state) {
 // Reads draw the session's own screen; every other operation is published to the other sessions' Activity.
 const READ_ACTIONS = new Set(['auth-status', 'repositories', 'status', 'sdk-status', 'mcp-environments', 'mcp-discover', 'mcp-list', 'mcp-tools', 'mcp-catalog',
   'organization-projects', 'organization-project', 'local-repositories', 'identify-folder', 'existing-folders', 'workspace-profile', 'workspace-preferences', 'runtime-diagnostics', 'read-project-workspace',
-  'pick-folder', 'delete-local-preview', 'docker-preview', 'devcontainer-preview']);
+  'pick-folder', 'delete-local-preview', 'run-locally']);
 export const ACTIVITY_STALE_MS = 180000, ACTIVITY_KEEP_MS = 7 * 86400000;
 const ACTIVITY_STATES = new Set(['running', 'success', 'failure', 'cancelled']);
 export const publishedOperation = op => !READ_ACTIONS.has(String(op.label).split(' · ').pop());
@@ -104,7 +104,7 @@ export function initialState(options = {}) {
     // The repositories folder the mainsequence CLI and Codex keep, as last read or saved here, and the timer of a pending save.
     sharedFolder: '', folderTimer: null, folderReadAt: 0,
     fields: { backend: 'https://api.main-sequence.app', commandCenterUrl: '', projectSearch: '', root: '', baseDir: '', organization: '', repositoryUid: '', branch: '', projectType: '',
-      image: '', platform: '', mcpSearch: '', mcpEnvironment: '', mcpTool: '', mcpArguments: '{}', agentSearch: '', codeSearch: '',
+      mcpSearch: '', mcpEnvironment: '', mcpTool: '', mcpArguments: '{}', agentSearch: '', codeSearch: '',
       nodePath: typeof options.nodePath === 'string' && options.nodePath ? options.nodePath : '' },
     projectPage: null, projectDetail: null, selectedProject: '', projectWorkspace: null, projectError: '', projectOpenMessage: '', projectsLoading: false, projectLoading: false, projectSetupRunning: false, projectListRevision: 0, projectDetailRevision: 0,
     workspaceAttachment: null, attachedRepositories: new Set(),
