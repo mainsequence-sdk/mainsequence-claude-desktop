@@ -68,7 +68,7 @@ them at once without asking the backend, an older list is drawn while it is read
 are re-checked every ten minutes with the backend's entity tags, so an icon changed in
 Command Center is redrawn on its own.
 
-Git/SSH, uv for Python, npm for frontend repositories and Docker/buildx for builds are
+Git/SSH, uv for Python, npm for frontend repositories and Docker for **Pull image** and **Run locally** are
 required only for the corresponding operations. They are not installed silently.
 ### What the worker runs on
 
@@ -587,10 +587,10 @@ conversation through Claude, task polling, local continuity and uncertain reques
 | MainSequence Projects | Environment-scoped project search, pagination and member branches; exact repository/branch links; repeatable local project setup and native Claude folder link. |
 | Open folder | Reveals the selected directory in the OS folder viewer. Selecting an action target does not silently change the Code session's working directory. |
 | Signed terminal | Represented in the UI and capability model. The current adapter has no supported native terminal-opening callback; it reports unavailable. |
-| Docker build | Reviews image/platform/arguments, requires the repository-root Dockerfile, then runs a local buildx build with image loading, a shared repository lock, progress and cancellation; waits for completion. |
-| Devcontainer configuration | Preview and digest-checked JSONC edit; preserves comments and custom fields. Existing Compose/build-based configurations are refused rather than rewritten into incompatible image-based ones. |
+| Pull image | Runs the repository SDK's `code-repository build-docker-env` through devtools, after a confirmation: the SDK pulls the image the platform runs the repository's code on from the registry of the Organization's cloud, or builds it with the platform's recipe, and writes `.devcontainer/devcontainer.json`. Python repositories; needs Docker; shared repository lock, progress and cancellation. The panel chooses no image, platform or Dockerfile. |
+| Run locally | Reads the resources of the workflow files that can be started on this computer (Job, API, Agent, static site), as the repository SDK lists them; nothing is started. The adapter has no native terminal, so the panel names the command, `mainsequence code-repository run-locally KEY`, for the person or Claude to run in the repository. |
 | Reopen in container | Current mod APIs do not provide an implemented Desktop container-session launcher. The action reports unavailable; it never opens VS Code as an implicit substitute. |
-| Diagnostics/errors/previews | Bundle/runtime checks, actionable errors, Activity results/cancellation, explicit mutation confirmations, and previews for supported SDK/skills operations, Docker, container configuration and local deletion. Cancellation can leave partial effects, which are reported. |
+| Diagnostics/errors/previews | Bundle/runtime checks, actionable errors, Activity results/cancellation, explicit mutation confirmations, and previews for supported SDK/skills operations and local deletion. Cancellation can leave partial effects, which are reported. |
 | Agent discovery and conversations | Shared environment selector, public card details, session preparation without sending, editable native command drafts, separate per-agent status and approved follow-ups, Task status/wait/cancel and local conversation continuity. |
 | MCP discovery/connections/tools | Search/paginate project MCPs, connect/disconnect exact releases, inspect/call tools and register them for Claude. Tool calls request approval and disconnected tools are refused. |
 | Releases | The deployment history of resource releases only, newest first, with a deployment's stages and logs, a 30 s check for deployments that start or end while it is shown, **Notify me**, and the read-only `ms_releases` tool. |

@@ -22,7 +22,7 @@ macOS (Apple silicon and Intel), Linux (x64 and arm64) and Windows (x64 and arm6
 in one executable. A machine without Node.js 22 or newer downloads its program once per
 version (about 30 MB, checked against the SHA-256 pinned in the plugin); a machine with
 Node.js 22 or newer runs the plugin on it and downloads nothing. Repository setup needs Git and SSH; Python repositories need `uv`,
-Vite + React repositories need npm; local image builds need Docker with buildx. None of
+Vite + React repositories need npm; **Pull image** and **Run locally** need Docker. None of
 these are installed silently. The plugin runs on macOS, Linux and Windows; on Windows the
 shared sign-in is kept in Credential Manager.
 
